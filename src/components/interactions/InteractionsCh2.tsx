@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../ui/Icon';
-import { HoloButton, HoloPanel } from '../ui/Holo';
+import { HoloButton } from '../ui/Holo';
 import { ConfirmBar, InteractionFrame, SelectableCard, useSubmitGuard } from './parts';
 import { useGameStore } from '../../game/store';
 import { useSfx } from '../../hooks/useSfx';
@@ -75,7 +75,6 @@ export function IncidentChoice(): JSX.Element {
         {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -147,7 +146,7 @@ export function ReportBrowser(): JSX.Element {
   return (
     <InteractionFrame
       question={question}
-      extraHeader={<span className="chip">已查阅 <span className="hud-number">{order.length}</span> / 5</span>}
+      extraHeader={<span className="text-[11.5px] text-frost/45">已查阅 <span className="hud-number">{order.length}</span> / 5</span>}
       footer={
         <>
           {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
@@ -165,7 +164,7 @@ export function ReportBrowser(): JSX.Element {
         </>
       }
     >
-      <div className="space-y-1.5">
+      <div className="border border-frost/10 bg-ink/25">
         {REPORT_INFO_ITEMS.map((item) => {
           const viewedIndex = order.indexOf(item.id);
           const viewed = viewedIndex >= 0;
@@ -173,49 +172,35 @@ export function ReportBrowser(): JSX.Element {
           return (
             <div
               key={item.id}
-              className={`border transition-colors ${
-                isOpen
-                  ? 'border-cyanx/50 bg-cyanx/[0.07]'
-                  : viewed
-                    ? 'border-cyanx/30 bg-cyanx/[0.04]'
-                    : 'border-frost/12 bg-ink/40'
+              className={`border-b border-frost/[0.07] transition-colors last:border-b-0 ${
+                isOpen ? 'bg-cyanx/[0.05]' : ''
               }`}
             >
               <button
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggleItem(item.id)}
-                className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left sm:px-3"
+                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left sm:px-3.5"
               >
-                <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center border ${
-                    viewed ? 'border-cyanx/50 bg-cyanx/10 text-cyanx' : 'border-frost/15 text-frost/60'
-                  }`}
-                >
-                  <Icon name={item.icon} className="h-3.5 w-3.5" />
-                </span>
+                <Icon
+                  name={item.icon}
+                  className={`h-[18px] w-[18px] shrink-0 transition-colors ${viewed ? 'text-cyanx' : 'text-frost/40'}`}
+                />
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[13px] font-medium text-frost">{item.label}</span>
-                    {viewed && (
-                      <span className="hud-number inline-flex h-4 items-center border border-cyanx/50 px-1 text-[10px] text-cyanx">
-                        已查阅 · 第 {viewedIndex + 1} 项
-                      </span>
-                    )}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-[13.5px] font-medium text-frost">{item.label}</span>
+                    {viewed && <Icon name="check" className="h-3 w-3 text-cyanx/80" />}
                   </span>
-                  <span className="mt-0.5 block text-[11.5px] leading-snug text-frost/55">{item.summary}</span>
+                  <span className="mt-0.5 block text-[12px] leading-relaxed text-frost/50">{item.summary}</span>
                 </span>
                 <Icon
                   name={isOpen ? 'chevron-down' : 'chevron-right'}
-                  className="h-4 w-4 shrink-0 text-frost/50"
+                  className="h-4 w-4 shrink-0 text-frost/35"
                 />
               </button>
               {isOpen && (
-                <div className="border-t border-cyanx/15 px-3 py-2">
-                  <p className="text-[12px] leading-relaxed text-frost/85">{getReportDetail(item.id, direction)}</p>
-                  <p className="mt-1 text-[10.5px] text-frost/40">
-                    来源：CELL-01 初步研究报告（DOC-RPT-001）· 虚拟模拟数据
-                  </p>
+                <div className="border-t border-frost/[0.07] px-3 py-3 sm:pl-[42px] sm:pr-3.5">
+                  <p className="text-[13px] leading-relaxed text-frost/80">{getReportDetail(item.id, direction)}</p>
                 </div>
               )}
             </div>
@@ -266,7 +251,6 @@ export function PublishChoice(): JSX.Element {
         {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -316,10 +300,8 @@ export function TrustCalibrator({ questionId }: { questionId: TrustQuestionId })
       question={question}
       extraHeader={
         prevLabel ? (
-          <span className="chip">上一阶段你的标记：{prevLabel}</span>
-        ) : (
-          <span className="chip">第 <span className="hud-number">{question.number}</span> / 17 题</span>
-        )
+          <span className="text-[11.5px] text-frost/45">上一阶段你的标记：{prevLabel}</span>
+        ) : undefined
       }
       footer={
         <>
@@ -351,9 +333,9 @@ export function TrustCalibrator({ questionId }: { questionId: TrustQuestionId })
                 setSelected(t.id);
                 sfx('select');
               }}
-              className="option-card flex min-h-[52px] items-center justify-center px-2 py-2 text-center"
+              className="option-card flex min-h-[52px] items-center justify-center px-2 py-2.5 text-center"
             >
-              <span className={`text-[12.5px] font-medium leading-snug ${active ? 'text-cyanx' : 'text-frost/85'}`}>
+              <span className={`text-[13px] font-medium leading-snug ${active ? 'text-cyanx' : 'text-frost/85'}`}>
                 {t.label}
               </span>
             </button>
@@ -361,16 +343,13 @@ export function TrustCalibrator({ questionId }: { questionId: TrustQuestionId })
         })}
       </div>
 
-      <div className="mt-2.5 border border-cyanx/20 bg-ink/40 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="chip px-1.5 py-0 text-[10px]">当前阶段</span>
-          <span className="text-xs font-medium text-frost/90">{stage.label}</span>
-        </div>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-frost/65">{stage.context}</p>
-        <p className="mt-1 text-[11px] leading-relaxed text-frost/45">
-          信任程度没有标准答案，可以随你获得的信息上调、下调或保持不变。
-        </p>
+      <div className="mt-4 border-l-2 border-cyanx/45 pl-3">
+        <div className="text-[12px] font-medium text-frost/90">{stage.label}</div>
+        <p className="mt-1 text-[12px] leading-relaxed text-frost/60">{stage.context}</p>
       </div>
+      <p className="mt-3 text-[11.5px] leading-relaxed text-frost/40">
+        信任程度没有标准答案，可以随你获得的信息上调、下调或保持不变。
+      </p>
     </InteractionFrame>
   );
 }
@@ -416,7 +395,7 @@ export function InvestigationArchives(): JSX.Element {
   return (
     <InteractionFrame
       question={question}
-      extraHeader={<span className="chip">已查阅 <span className="hud-number">{viewed.length}</span> / 4</span>}
+      extraHeader={<span className="text-[11.5px] text-frost/45">已查阅 <span className="hud-number">{viewed.length}</span> / 4</span>}
       footer={
         <>
           {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
@@ -442,7 +421,7 @@ export function InvestigationArchives(): JSX.Element {
         </>
       }
     >
-      <div className="space-y-1.5">
+      <div className="border border-frost/10 bg-ink/25">
         {INVESTIGATION_FILES.map((file) => {
           const viewedIndex = viewed.indexOf(file.id);
           const opened = viewedIndex >= 0;
@@ -451,59 +430,37 @@ export function InvestigationArchives(): JSX.Element {
           return (
             <div
               key={file.id}
-              className={`border transition-colors ${
-                isOpen
-                  ? 'border-cyanx/50 bg-cyanx/[0.07]'
-                  : opened
-                    ? 'border-cyanx/30 bg-cyanx/[0.04]'
-                    : 'border-frost/12 bg-ink/40'
+              className={`border-b border-frost/[0.07] transition-colors last:border-b-0 ${
+                isOpen ? 'bg-cyanx/[0.05]' : ''
               }`}
             >
               <button
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggleFile(file.id)}
-                className="flex w-full items-start gap-2.5 px-2.5 py-2 text-left sm:px-3"
+                className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left sm:px-3.5"
               >
-                <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center border ${
-                    opened ? 'border-cyanx/50 bg-cyanx/10 text-cyanx' : 'border-frost/15 text-frost/60'
-                  }`}
-                >
-                  <Icon name={file.icon} className="h-3.5 w-3.5" />
-                </span>
+                <Icon
+                  name={file.icon}
+                  className={`mt-[2px] h-[18px] w-[18px] shrink-0 transition-colors ${opened ? 'text-cyanx' : 'text-frost/40'}`}
+                />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[12.5px] font-medium leading-snug text-frost">{file.label}</span>
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`hud-number inline-flex h-4 items-center border px-1 text-[10px] ${
-                        opened ? 'border-cyanx/50 text-cyanx' : 'border-frost/20 text-frost/45'
-                      }`}
-                    >
-                      {file.id}
+                  <span className="block text-[13px] font-medium leading-snug text-frost">{file.label}</span>
+                  {opened && (
+                    <span className="mt-0.5 block text-[11px] text-cyanx/75">
+                      {viewedIndex === 0 ? '最先查阅' : `第 ${viewedIndex + 1} 份查阅`}
                     </span>
-                    {opened ? (
-                      <span className="text-[10.5px] text-cyanx/80">
-                        {viewedIndex === 0 ? '最先查阅' : `第 ${viewedIndex + 1} 份查阅`}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10.5px] text-frost/40">
-                        <Icon name="lock" className="h-2.5 w-2.5" />
-                        未查阅 · 点击打开
-                      </span>
-                    )}
-                  </span>
+                  )}
                 </span>
                 <Icon
                   name={isOpen ? 'chevron-down' : 'chevron-right'}
-                  className="mt-1 h-4 w-4 shrink-0 text-frost/50"
+                  className="mt-1 h-4 w-4 shrink-0 text-frost/35"
                 />
               </button>
               {isOpen && (
-                <div className="space-y-1.5 border-t border-cyanx/15 px-3 py-2">
-                  <p className="text-[12px] leading-relaxed text-frost/85">{content.paragraph1}</p>
-                  <p className="text-[12px] leading-relaxed text-frost/70">{content.paragraph2}</p>
-                  <p className="text-[10.5px] text-frost/40">来源：研究所问题调查档案 · {file.shortTitle}</p>
+                <div className="space-y-1.5 border-t border-frost/[0.07] px-3 py-3 sm:pl-[42px] sm:pr-3.5">
+                  <p className="text-[13px] leading-relaxed text-frost/80">{content.paragraph1}</p>
+                  <p className="text-[13px] leading-relaxed text-frost/65">{content.paragraph2}</p>
                 </div>
               )}
             </div>
@@ -516,11 +473,9 @@ export function InvestigationArchives(): JSX.Element {
 
 /* ───────────────────────── Q15 重新签署协作协议 ───────────────────────── */
 function PermStateChip({ on }: { on: boolean }): JSX.Element {
-  return on ? (
-    <span className="chip px-1.5 py-0 text-[9.5px]">可自主执行</span>
-  ) : (
-    <span className="inline-flex h-[18px] items-center border border-frost/20 px-1.5 text-[9.5px] text-frost/60">
-      需人工确认
+  return (
+    <span className={`text-[11px] font-medium ${on ? 'text-cyanx/85' : 'text-frost/45'}`}>
+      {on ? '可自主执行' : '需人工确认'}
     </span>
   );
 }
@@ -576,7 +531,9 @@ export function ReauthorizeConsole(): JSX.Element {
     <InteractionFrame
       question={question}
       extraHeader={
-        <span className="chip">{changedFromOriginal ? '相对原协议已调整' : '与原协议一致'}</span>
+        <span className={`text-[11.5px] ${changedFromOriginal ? 'text-amberx/85' : 'text-frost/45'}`}>
+          {changedFromOriginal ? '相对原协议已调整' : '与原协议一致'}
+        </span>
       }
       footer={
         <>
@@ -599,34 +556,30 @@ export function ReauthorizeConsole(): JSX.Element {
       }
     >
       {/* 原协议 */}
-      <HoloPanel className="px-3 py-2.5">
+      <div className="border border-frost/10 bg-ink/25 px-3 py-2.5 sm:px-3.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="hud-kicker">原协议 · 第二章签署</span>
-          <span className="chip">{protocolMeta.label}</span>
+          <span className="text-[11.5px] font-medium tracking-[0.1em] text-frost/55">原协议 · 第二章签署</span>
+          <span className="text-[11.5px] text-frost/45">{protocolMeta.label}</span>
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           {PERMISSION_DEFS.map((def) => (
-            <span
-              key={def.key}
-              className="inline-flex items-center gap-1 border border-frost/15 bg-ink/40 px-1.5 py-0.5 text-[10.5px] text-frost/65"
-            >
-              <Icon name={def.icon} className="h-3 w-3 text-frost/50" />
+            <span key={def.key} className="inline-flex items-center gap-1.5 text-[11.5px] text-frost/65">
+              <Icon name={def.icon} className="h-3.5 w-3.5 text-frost/45" />
               {def.label}
-              <span className="text-frost/40">·</span>
-              <span className={original[def.key] ? 'text-cyanx/90' : 'text-frost/55'}>
+              <span className="text-frost/35">·</span>
+              <span className={original[def.key] ? 'text-cyanx/85' : 'text-frost/45'}>
                 {original[def.key] ? '可自主' : '需确认'}
               </span>
             </span>
           ))}
         </div>
-      </HoloPanel>
+      </div>
 
       {/* 调整方案 */}
-      <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -638,43 +591,35 @@ export function ReauthorizeConsole(): JSX.Element {
       </div>
 
       {choice === 'E' && (
-        <p className="mt-2 flex items-start gap-1.5 border border-cyanx/25 bg-cyanx/[0.05] px-2.5 py-1.5 text-[11px] leading-relaxed text-frost/70">
-          <Icon name="message-circle-question" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyanx/80" />
-          已记录：暂时无法决定，希望获得专业人员的建议。在获得建议前，将暂时沿用原协议；如需要，你也可以在下方先调整具体权限。
+        <p className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-frost/65">
+          <Icon name="message-circle-question" className="mt-[2px] h-3.5 w-3.5 shrink-0 text-cyanx/75" />
+          <span>已记录：暂时无法决定，希望获得专业人员的建议。在获得建议前，将暂时沿用原协议；如需要，你也可以在下方先调整具体权限。</span>
         </p>
       )}
 
       {/* 具体权限微调 */}
-      <div className="mt-2.5 border border-cyanx/20 bg-ink/35 px-2.5 py-2">
+      <div className="mt-4 border-t border-frost/10 pt-3.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="hud-kicker">具体权限 · 可在预设基础上微调</span>
-          <span className="text-[10.5px] text-frost/45">
+          <span className="text-[12.5px] font-medium text-frost/90">具体权限</span>
+          <span className="text-[11px] text-frost/45">
             {!choice ? '选择方案后可微调' : modified ? '已微调 · 与所选方案预设不同' : '与所选方案预设一致'}
           </span>
         </div>
-        <div className="mt-2 space-y-1.5">
+        <div className="mt-2">
           {PERMISSION_DEFS.map((def) => {
             const on = perms[def.key];
             return (
-              <div
-                key={def.key}
-                className={`flex items-center gap-2.5 border px-2 py-1.5 ${
-                  on ? 'border-cyanx/35 bg-cyanx/[0.05]' : 'border-frost/12 bg-ink/40'
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center border ${
-                    on ? 'border-cyanx/50 text-cyanx' : 'border-frost/15 text-frost/55'
-                  }`}
-                >
-                  <Icon name={def.icon} className="h-3.5 w-3.5" />
-                </span>
+              <div key={def.key} className="flex items-center gap-2.5 border-b border-frost/[0.06] py-2 last:border-b-0">
+                <Icon
+                  name={def.icon}
+                  className={`h-[18px] w-[18px] shrink-0 transition-colors ${on ? 'text-cyanx' : 'text-frost/40'}`}
+                />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12.5px] font-medium text-frost">{def.label}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-[13px] font-medium text-frost">{def.label}</span>
                     <PermStateChip on={on} />
                   </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-frost/50">{def.description}</p>
+                  <p className="mt-0.5 text-[11.5px] leading-relaxed text-frost/45">{def.description}</p>
                 </div>
                 <button
                   type="button"
@@ -683,14 +628,12 @@ export function ReauthorizeConsole(): JSX.Element {
                   aria-label={`${def.label}：${on ? '可自主执行' : '需人工确认'}`}
                   onClick={() => togglePerm(def.key)}
                   className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
-                    on ? 'border-cyanx/70 bg-cyanx/30' : 'border-frost/25 bg-frost/10'
+                    on ? 'border-cyanx/60 bg-cyanx/25' : 'border-frost/20 bg-frost/[0.08]'
                   }`}
                 >
                   <span
                     className={`absolute top-0.5 rounded-full transition-all ${
-                      on
-                        ? 'left-[22px] bg-cyanx shadow-[0_0_10px_rgba(0,217,255,0.7)]'
-                        : 'left-0.5 bg-frost/60'
+                      on ? 'left-[22px] bg-cyanx' : 'left-0.5 bg-frost/55'
                     }`}
                     style={{ width: '18px', height: '18px' }}
                   />
@@ -699,7 +642,7 @@ export function ReauthorizeConsole(): JSX.Element {
             );
           })}
         </div>
-        <p className="mt-2 text-[10.5px] leading-relaxed text-frost/45">
+        <p className="mt-3 text-[11px] leading-relaxed text-frost/40">
           「可自主执行」表示该操作可由 AI 自主完成并保留记录；「需人工确认」表示执行前需要人工确认。无论怎样设置，每一项操作都会留下记录。
         </p>
       </div>
@@ -751,7 +694,7 @@ export function SafeguardPlanner(): JSX.Element {
     <InteractionFrame
       question={question}
       extraHeader={
-        <span className={`chip ${full ? '' : 'chip-amber'}`}>
+        <span className={`text-[11.5px] ${full ? 'text-frost/45' : 'text-amberx/85'}`}>
           已选 <span className="hud-number">{selected.length}</span> / {SAFEGUARD_TARGET_COUNT}
         </span>
       }
@@ -772,7 +715,7 @@ export function SafeguardPlanner(): JSX.Element {
         </>
       }
     >
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {question.options.map((opt) => {
           const idx = selected.indexOf(opt.id);
           const isSelected = idx >= 0;
@@ -780,7 +723,6 @@ export function SafeguardPlanner(): JSX.Element {
           return (
             <SelectableCard
               key={opt.id}
-              tag={opt.id}
               icon={opt.icon}
               title={opt.title ?? opt.label}
               selected={isSelected}
@@ -788,7 +730,7 @@ export function SafeguardPlanner(): JSX.Element {
               onClick={() => toggle(opt.id)}
               badge={
                 isSelected ? (
-                  <span className="hud-number inline-flex h-4 items-center border border-cyanx/60 bg-cyanx/10 px-1 text-[10px] text-cyanx">
+                  <span className="hud-number inline-flex h-[18px] items-center border border-cyanx/55 px-1 text-[10px] text-cyanx">
                     优先 {idx + 1}
                   </span>
                 ) : undefined
@@ -834,7 +776,7 @@ export function LetterComposer(): JSX.Element {
   return (
     <InteractionFrame
       question={question}
-      extraHeader={<span className="chip">选填 · 最多 {LETTER_MAX} 字</span>}
+      extraHeader={<span className="text-[11.5px] text-frost/45">选填</span>}
       footer={
         <>
           {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
@@ -847,7 +789,7 @@ export function LetterComposer(): JSX.Element {
             hint={
               trimmed.length === 0
                 ? '这是一道选填题。你可以写下想说的话，也可以直接跳过；跳过不会影响你的协作档案。'
-                : '封信后会匿名纳入你的协作档案与调研记录；请勿写入姓名、学校等个人身份信息。'
+                : '信件会匿名纳入你的协作档案；请勿写入姓名、学校等个人身份信息。'
             }
             secondary={
               <HoloButton
@@ -872,9 +814,9 @@ export function LetterComposer(): JSX.Element {
           rows={6}
           aria-label="给未来科研伙伴的一封信"
           placeholder="写下你想对未来科研伙伴说的话……（选填）"
-          className="holo-input scroll-thin min-h-[132px] w-full resize-y text-[13px] leading-relaxed"
+          className="holo-input scroll-thin min-h-[150px] w-full resize-y text-[14px] leading-relaxed"
         />
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-frost/45">
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] text-frost/45">
           <span>可以写下期待、顾虑或建议；内容会按原文匿名存档。</span>
           <span className={`hud-number shrink-0 text-[11px] ${text.length >= LETTER_MAX ? 'text-cyanx' : ''}`}>
             {text.length} / {LETTER_MAX}

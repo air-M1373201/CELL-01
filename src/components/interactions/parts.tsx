@@ -18,15 +18,13 @@ export function InteractionFrame({
 }): JSX.Element {
   return (
     <div className="flex min-h-0 flex-col">
-      <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${compact ? 'mb-1.5' : 'mb-2'}`}>
-        <span className="hud-kicker">
-          Q{String(question.number).padStart(2, '0')} / 17 · {question.title}
-        </span>
+      <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${compact ? 'mb-1' : 'mb-1.5'}`}>
+        <span className="text-[11.5px] font-medium tracking-[0.14em] text-cyanx/75">{question.title}</span>
         {extraHeader}
       </div>
-      <p className="text-[13px] font-medium leading-relaxed text-frost sm:text-sm">{question.prompt}</p>
-      <div className={compact ? 'mt-2' : 'mt-2.5'}>{children}</div>
-      <div className="mt-3">{footer}</div>
+      <p className="text-[16px] font-semibold leading-relaxed text-frost sm:text-[17px]">{question.prompt}</p>
+      <div className={compact ? 'mt-2.5' : 'mt-3'}>{children}</div>
+      <div className="mt-4">{footer}</div>
     </div>
   );
 }
@@ -51,9 +49,9 @@ export function ConfirmBar({
   secondary?: ReactNode;
 }): JSX.Element {
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-h-[16px] flex-1 text-[11px] leading-snug text-frost/50">{hint}</div>
-      <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+    <div className="flex flex-col gap-3">
+      <div className="min-h-[16px] text-[11.5px] leading-relaxed text-frost/45">{hint}</div>
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
         {secondary}
         <HoloButton
           variant={variant}
@@ -102,37 +100,30 @@ export function SelectableCard({
     >
       <span className="flex items-start gap-2.5">
         {icon && (
-          <span
-            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center border ${
-              selected ? 'border-cyanx/70 bg-cyanx/15 text-cyanx' : 'border-frost/15 bg-frost/[0.03] text-frost/65'
+          <Icon
+            name={icon}
+            className={`mt-[3px] h-[18px] w-[18px] shrink-0 transition-colors ${
+              selected ? 'text-cyanx' : 'text-frost/45'
             }`}
-          >
-            <Icon name={icon} className="h-3.5 w-3.5" />
-          </span>
+          />
         )}
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {tag && (
-              <span
-                className={`hud-number inline-flex h-4 min-w-[18px] items-center justify-center border px-1 text-[10px] ${
-                  selected ? 'border-cyanx/70 text-cyanx' : 'border-frost/20 text-frost/50'
-                }`}
-              >
-                {tag}
-              </span>
+              <span className={`hud-number text-[11px] ${selected ? 'text-cyanx/80' : 'text-frost/40'}`}>{tag}</span>
             )}
-            <span className="text-[13px] font-medium leading-snug text-frost">{title}</span>
+            <span className="text-[14px] font-medium leading-snug text-frost">{title}</span>
             {badge}
           </span>
-          {description && <span className="mt-0.5 block text-[11.5px] leading-snug text-frost/60">{description}</span>}
+          {description && <span className="mt-1 block text-[12px] leading-relaxed text-frost/55">{description}</span>}
         </span>
         <span
-          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+          className={`mt-[3px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
             selected ? 'border-cyanx bg-cyanx text-ink' : 'border-frost/25'
           }`}
           aria-hidden="true"
         >
-          {selected && <Icon name="check" className="h-2.5 w-2.5" strokeWidth={3} />}
+          {selected && <Icon name="check" className="h-3 w-3" strokeWidth={3} />}
         </span>
       </span>
     </button>

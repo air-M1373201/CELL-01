@@ -265,7 +265,89 @@ export function SettingsModal({
         />
         <p className="flex items-start gap-1.5 border border-frost/10 bg-ink/40 px-2.5 py-2 text-[11px] leading-relaxed text-frost/50">
           <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyanx/70" />
-          以上设置只保存在本机浏览器，可随时修改，不影响已保存的调研进度。
+          以上设置只保存在本机浏览器，可随时修改，不影响已保存的体验进度。
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────────────────────── 剧情内二级菜单 ───────────────────────── */
+export function StoryMenu({
+  open,
+  onClose,
+  settings,
+  onChange,
+  onOpenKnowledge,
+  onExit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  settings: GameSettings;
+  onChange: (patch: Partial<GameSettings>) => void;
+  onOpenKnowledge: () => void;
+  onExit: () => void;
+}): JSX.Element {
+  return (
+    <Modal open={open} onClose={onClose} size="sm" title="菜单">
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenKnowledge();
+          }}
+          className="option-card flex w-full items-center justify-between gap-3"
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Icon name="book-open" className="h-4 w-4 shrink-0 text-cyanx" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-frost">科普知识卡</span>
+              <span className="mt-0.5 block text-xs leading-snug text-frost/50">
+                回顾虚拟细胞、AI Agent 与验证相关的小知识
+              </span>
+            </span>
+          </span>
+          <Icon name="chevron-right" className="h-4 w-4 shrink-0 text-frost/40" />
+        </button>
+
+        <div className="space-y-4 border-t border-frost/10 pt-4">
+          <Toggle
+            checked={settings.sound}
+            onChange={(v) => onChange({ sound: v })}
+            label="音效与提示音"
+            description="操作、确认与警报的合成提示音，不含背景音乐。"
+          />
+          <Toggle
+            checked={settings.reducedMotion}
+            onChange={(v) => onChange({ reducedMotion: v })}
+            label="减少动态效果"
+            description="降低粒子、旋转、转场与扫描动画的强度。"
+          />
+          <Toggle
+            checked={settings.typewriter}
+            onChange={(v) => onChange({ typewriter: v })}
+            label="打字机文字效果"
+            description="对话逐字显示，点击可立即显示全文；关闭后直接完整显示。"
+          />
+        </div>
+
+        <div className="border-t border-frost/10 pt-4">
+          <HoloButton
+            variant="ghost"
+            icon="log-out"
+            className="w-full"
+            onClick={() => {
+              onClose();
+              onExit();
+            }}
+          >
+            保存并返回封面
+          </HoloButton>
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-frost/40">
+          设置只保存在本机浏览器；你的作答进度会自动保存，可随时从这里继续。
         </p>
       </div>
     </Modal>
@@ -336,34 +418,32 @@ export function ChapterIntro({
     <motion.div
       role="presentation"
       onClick={onDone}
-      className="fixed inset-0 z-[85] flex cursor-pointer items-center justify-center bg-ink/88 px-5 backdrop-blur-md"
+      className="fixed inset-0 z-[85] flex cursor-pointer items-center justify-center bg-ink/92 px-5 backdrop-blur-md"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration }}
     >
-      <div className="pointer-events-none absolute inset-0 grid-overlay opacity-40" />
+      <div className="pointer-events-none absolute inset-0 grid-overlay opacity-25" />
       <motion.div
-        className="relative w-full max-w-2xl text-center"
-        initial={{ opacity: 0, y: reducedMotion ? 0 : 18 }}
+        className="relative w-full max-w-xl text-center"
+        initial={{ opacity: 0, y: reducedMotion ? 0 : 16 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: reducedMotion ? 0 : -12 }}
+        exit={{ opacity: 0, y: reducedMotion ? 0 : -10 }}
         transition={{ duration: reducedMotion ? 0 : 0.45, ease: 'easeOut' }}
       >
-        <div className="hud-kicker text-[12px] tracking-[0.4em] sm:text-sm">{chapter.code}</div>
-        <div className="mx-auto mt-4 h-px w-40 bg-gradient-to-r from-transparent via-cyanx/80 to-transparent sm:w-64" />
         {chapter.number != null && (
-          <div className="font-display mt-5 text-5xl font-bold tracking-[0.18em] text-cyanx/25 sm:text-7xl">
+          <div className="font-display text-[64px] font-bold leading-none tracking-[0.12em] text-cyanx/20 sm:text-[96px]">
             {String(chapter.number).padStart(2, '0')}
           </div>
         )}
-        <h2 className="font-display text-glow-cyan mt-2 text-2xl font-bold tracking-[0.1em] text-frost sm:text-4xl">
+        <div className="mx-auto mt-2 h-px w-32 bg-gradient-to-r from-transparent via-cyanx/70 to-transparent sm:w-48" />
+        <div className="hud-kicker mt-6 text-[11px] tracking-[0.32em]">{chapter.code}</div>
+        <h2 className="font-display mt-2 text-2xl font-bold tracking-[0.1em] text-frost sm:text-4xl">
           {chapter.title}
         </h2>
-        <p className="mt-3 text-sm text-frost/70 sm:text-base">{chapter.subtitle}</p>
-        <p className="mt-6 text-[11px] tracking-[0.14em] text-frost/40">
-          点击任意位置继续 · {chapter.objective}
-        </p>
+        <p className="mt-3 text-sm text-frost/65 sm:text-base">{chapter.subtitle}</p>
+        <p className="mt-8 text-[11px] tracking-[0.14em] text-frost/35">点击任意位置继续</p>
       </motion.div>
     </motion.div>
   );

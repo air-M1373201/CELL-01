@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../ui/Icon';
-import { HoloButton, HoloPanel } from '../ui/Holo';
+import { HoloButton } from '../ui/Holo';
 import { ConfirmBar, InteractionFrame, SelectableCard, useSubmitGuard } from './parts';
 import { useGameStore } from '../../game/store';
 import { useSfx } from '../../hooks/useSfx';
@@ -37,18 +37,18 @@ export function ConsentPanel(): JSX.Element {
 
   if (declined) {
     return (
-      <HoloPanel brackets className="px-4 py-4 sm:px-5">
+      <div className="vn-surface px-4 py-5 sm:px-6 sm:py-6">
         <div className="flex items-center gap-2">
-          <Icon name="shield" className="h-4 w-4 text-cyanx" />
-          <span className="hud-kicker">CONNECTION CLOSED // 已暂缓连接</span>
+          <Icon name="shield" className="h-[18px] w-[18px] text-cyanx/85" />
+          <h2 className="text-[16px] font-semibold text-frost">连接已暂缓</h2>
         </div>
-        <p className="mt-2 text-sm leading-relaxed text-frost/85">
+        <p className="mt-3 text-[14px] leading-relaxed text-frost/85">
           你已选择暂不参与。本次没有建立连接，也没有记录任何正式调研作答。
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-frost/55">
+        <p className="mt-2 text-[12.5px] leading-relaxed text-frost/55">
           如果改变主意，可以随时重新建立连接；也可以直接返回封面。
         </p>
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
           <HoloButton variant="primary" icon="check-circle" loading={busy} onClick={() => void act(true)}>
             重新考虑并建立连接
           </HoloButton>
@@ -56,7 +56,7 @@ export function ConsentPanel(): JSX.Element {
             返回封面
           </HoloButton>
         </div>
-      </HoloPanel>
+      </div>
     );
   }
 
@@ -79,32 +79,30 @@ export function ConsentPanel(): JSX.Element {
   ];
 
   return (
-    <HoloPanel brackets className="px-4 py-4 sm:px-5">
+    <div className="vn-surface px-4 py-5 sm:px-6 sm:py-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Icon name="fingerprint" className="h-4 w-4 text-cyanx" />
-          <span className="hud-kicker">BEFORE WE CONNECT // 连接前说明</span>
+          <Icon name="fingerprint" className="h-[18px] w-[18px] text-cyanx/85" />
+          <h2 className="text-[16px] font-semibold text-frost">连接前说明</h2>
         </div>
-        <span className="chip">科普调研 · 约 8–12 分钟</span>
+        <span className="text-[11.5px] text-frost/45">约 8–12 分钟</span>
       </div>
 
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-4 space-y-3.5">
         {points.map((p) => (
           <li key={p.title} className="flex items-start gap-2.5">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border border-cyanx/30 bg-cyanx/[0.07] text-cyanx">
-              <Icon name={p.icon} className="h-3.5 w-3.5" />
-            </span>
-            <div className="min-w-0">
-              <span className="text-[13px] font-medium text-frost">{p.title}：</span>
-              <span className="text-xs leading-relaxed text-frost/65">{p.text}</span>
+            <Icon name={p.icon} className="mt-[3px] h-4 w-4 shrink-0 text-cyanx/75" />
+            <div className="min-w-0 text-[12.5px] leading-relaxed text-frost/65">
+              <span className="font-medium text-frost">{p.title}：</span>
+              {p.text}
             </div>
           </li>
         ))}
       </ul>
 
-      <div className="mt-4 flex flex-col gap-2 border-t border-frost/10 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-[11px] leading-snug text-frost/45">是否建立连接由你决定，两种选择都不会带来任何不利影响。</span>
-        <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
+      <div className="mt-5 space-y-3 border-t border-frost/10 pt-4">
+        <p className="text-[11.5px] leading-relaxed text-frost/45">是否建立连接由你决定，两种选择都不会带来任何不利影响。</p>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <HoloButton variant="ghost" onClick={() => void act(false)} disabled={busy}>
             暂不参与
           </HoloButton>
@@ -113,7 +111,7 @@ export function ConsentPanel(): JSX.Element {
           </HoloButton>
         </div>
       </div>
-    </HoloPanel>
+    </div>
   );
 }
 
@@ -170,7 +168,6 @@ export function InvitationsChoice(): JSX.Element {
         {main.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon ?? 'dna'}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -182,7 +179,6 @@ export function InvitationsChoice(): JSX.Element {
       {randomOpt && (
         <div className="mt-2">
           <SelectableCard
-            tag={randomOpt.id}
             icon={randomOpt.icon ?? 'shuffle'}
             title={randomOpt.title ?? randomOpt.label}
             description={randomOpt.description}
@@ -236,7 +232,7 @@ export function UpgradeConsole(): JSX.Element {
     <InteractionFrame
       question={question}
       extraHeader={
-        <span className={`chip ${remaining === 0 ? '' : 'chip-amber'}`}>
+        <span className={`text-[11.5px] ${remaining === 0 ? 'text-frost/45' : 'text-amberx/85'}`}>
           剩余升级点 <span className="hud-number">{remaining}</span> / {UPGRADE_TOTAL_POINTS}
         </span>
       }
@@ -259,40 +255,35 @@ export function UpgradeConsole(): JSX.Element {
         </>
       }
     >
-      <div className="space-y-1.5">
+      <div className="border border-frost/10 bg-ink/25 px-3 sm:px-3.5">
         {UPGRADE_AREAS.map((area) => {
           const pts = allocation[area.id] ?? 0;
-          const isTop = max > 0 && pts === max;
           return (
             <div
               key={area.id}
-              className={`flex items-center gap-2.5 border px-2.5 py-1.5 transition-colors sm:px-3 ${
-                pts > 0 ? 'border-cyanx/40 bg-cyanx/[0.06]' : 'border-frost/12 bg-ink/40'
-              }`}
+              className="flex items-center gap-3 border-b border-frost/[0.07] py-2.5 last:border-b-0"
             >
-              <span className={`flex h-7 w-7 shrink-0 items-center justify-center border ${pts > 0 ? 'border-cyanx/50 text-cyanx' : 'border-frost/15 text-frost/55'}`}>
-                <Icon name={area.icon} className="h-3.5 w-3.5" />
-              </span>
+              <Icon
+                name={area.icon}
+                className={`h-[18px] w-[18px] shrink-0 transition-colors ${pts > 0 ? 'text-cyanx' : 'text-frost/40'}`}
+              />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] font-medium text-frost">{area.title}</span>
-                  {isTop && <span className="chip px-1.5 py-0 text-[9.5px]">当前最多</span>}
-                </div>
-                <div className="truncate text-[11px] text-frost/55">{area.description}</div>
+                <div className="text-[13.5px] font-medium text-frost">{area.title}</div>
+                <div className="truncate text-[11.5px] text-frost/50">{area.description}</div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   aria-label={`减少${area.title}的升级点`}
                   disabled={pts <= 0}
                   onClick={() => change(area.id, -1)}
-                  className="flex h-8 w-8 items-center justify-center border border-frost/20 text-frost/80 transition-colors hover:border-cyanx/60 hover:text-cyanx disabled:opacity-30"
+                  className="flex h-9 w-9 items-center justify-center border border-frost/15 text-frost/75 transition-colors hover:border-cyanx/50 hover:text-cyanx disabled:opacity-25"
                 >
-                  <Icon name="minus" className="h-3.5 w-3.5" />
+                  <Icon name="minus" className="h-4 w-4" />
                 </button>
                 <span
-                  className={`hud-number flex h-8 w-8 items-center justify-center border text-sm font-semibold ${
-                    pts > 0 ? 'border-cyanx/60 bg-cyanx/10 text-cyanx' : 'border-frost/15 text-frost/60'
+                  className={`hud-number flex h-9 w-9 items-center justify-center text-[15px] font-semibold ${
+                    pts > 0 ? 'text-cyanx' : 'text-frost/50'
                   }`}
                 >
                   {pts}
@@ -302,18 +293,18 @@ export function UpgradeConsole(): JSX.Element {
                   aria-label={`增加${area.title}的升级点`}
                   disabled={remaining <= 0 || pts >= UPGRADE_TOTAL_POINTS}
                   onClick={() => change(area.id, 1)}
-                  className="flex h-8 w-8 items-center justify-center border border-frost/20 text-frost/80 transition-colors hover:border-cyanx/60 hover:text-cyanx disabled:opacity-30"
+                  className="flex h-9 w-9 items-center justify-center border border-frost/15 text-frost/75 transition-colors hover:border-cyanx/50 hover:text-cyanx disabled:opacity-25"
                 >
-                  <Icon name="plus" className="h-3.5 w-3.5" />
+                  <Icon name="plus" className="h-4 w-4" />
                 </button>
               </div>
             </div>
           );
         })}
       </div>
-      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-frost/45">
+      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] leading-relaxed text-frost/40">
         <span className="flex items-center gap-1.5">
-          <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-cyanx/70" />
+          <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-cyanx/60" />
           五项均为已有基础能力，6 个升级点只代表下一阶段的额外优化优先级。
         </span>
         <button
@@ -380,7 +371,6 @@ export function CollaborationChoice(): JSX.Element {
         {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -441,7 +431,6 @@ export function ProtocolChoice(): JSX.Element {
         {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
-            tag={opt.id}
             icon={opt.icon}
             title={opt.title ?? opt.label}
             description={opt.description}
@@ -480,14 +469,14 @@ export function OrganelleExplorer(): JSX.Element {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="hud-kicker">LAB EXPLORATION // 观察虚拟细胞</span>
-        <span className="chip">非题目 · 可自由探索</span>
+        <span className="text-[11.5px] font-medium tracking-[0.14em] text-cyanx/75">观察虚拟细胞</span>
+        <span className="text-[11.5px] text-frost/45">可自由探索</span>
       </div>
-      <p className="mt-1.5 text-[13px] leading-relaxed text-frost/85 sm:text-sm">
+      <p className="mt-2 text-[13.5px] leading-relaxed text-frost/80 sm:text-sm">
         在启动模拟前，先看看虚拟细胞吧。拖拽细胞模型可以旋转视角，点击发光节点或下方按钮，可以查看细胞核、线粒体与细胞膜的说明。
       </p>
 
-      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+      <div className="mt-3 grid grid-cols-3 gap-2">
         {ORGANELLE_ORDER.map((id) => {
           const meta = ORGANELLE_INFO[id];
           const active = organelle === id;
@@ -501,40 +490,45 @@ export function OrganelleExplorer(): JSX.Element {
                 sfx('select');
               }}
               data-selected={active}
-              className="option-card flex flex-col items-center gap-1 px-1.5 py-2 text-center"
+              className="option-card flex flex-col items-center gap-1 px-2 py-2.5 text-center"
             >
-              <span className="h-2 w-2 rounded-full" style={{ background: meta.color, boxShadow: `0 0 8px ${meta.color}` }} />
-              <span className="text-xs font-medium text-frost">{meta.label}</span>
-              <span className="text-[10px] text-frost/45">{meta.en}</span>
+              <span
+                className="h-1.5 w-1.5 rounded-full transition-opacity"
+                style={{ background: meta.color, opacity: active ? 1 : 0.55 }}
+              />
+              <span className="text-[12.5px] font-medium text-frost">{meta.label}</span>
+              <span className="text-[10px] text-frost/40">{meta.en}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="mt-2.5 border border-cyanx/20 bg-ink/45 px-3 py-2.5">
+      <div className="mt-3 border-l-2 border-cyanx/40 bg-ink/30 px-3 py-2.5">
         {info ? (
           <>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-frost">{info.label}</span>
-              <span className="chip px-1.5 py-0 text-[10px]">{info.tagline}</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-[13px] font-semibold text-frost">{info.label}</span>
+              <span className="text-[11px] text-frost/45">{info.tagline}</span>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-frost/75">{info.description}</p>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-frost/50">{info.inModel}</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-frost/75">{info.description}</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-frost/45">{info.inModel}</p>
           </>
         ) : (
-          <p className="text-xs leading-relaxed text-frost/50">
+          <p className="text-[12.5px] leading-relaxed text-frost/45">
             还没有选择细胞结构。你可以继续观察，也可以不查看任何说明，直接启动模拟分析。
           </p>
         )}
       </div>
 
-      <ConfirmBar
-        hint="准备好后，CELL-01 将开始运行虚拟细胞模拟。"
-        label="启动模拟分析"
-        icon="scan-eye"
-        loading={busy}
-        onClick={() => void start()}
-      />
+      <div className="mt-4">
+        <ConfirmBar
+          hint="准备好后，CELL-01 将开始运行虚拟细胞模拟。"
+          label="启动模拟分析"
+          icon="scan-eye"
+          loading={busy}
+          onClick={() => void start()}
+        />
+      </div>
     </div>
   );
 }

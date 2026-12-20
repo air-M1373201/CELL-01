@@ -1,44 +1,37 @@
 import { useMemo, useState } from 'react';
-import { HoloButton, HoloPanel } from '../ui/Holo';
+import { HoloButton } from '../ui/Holo';
 import { Icon } from '../ui/Icon';
 import { useTypewriter } from '../../hooks/useTypewriter';
 import { useSfx } from '../../hooks/useSfx';
 import { KNOWLEDGE_MAP } from '../../data/knowledge';
 import type { KnowledgeId, Speaker, StoryContext, StoryNode } from '../../game/types';
 
-const SPEAKER_META: Record<Speaker, { name: string; icon: string; chipClass: string; nameClass: string }> = {
+const SPEAKER_META: Record<Speaker, { name: string; icon: string; iconClass: string; nameClass: string }> = {
   cell: {
     name: 'CELL-01',
     icon: 'cpu',
-    chipClass: 'border-cyanx/45 bg-cyanx/10 text-cyanx',
+    iconClass: 'text-cyanx/85',
     nameClass: 'text-cyanx/90',
   },
   researcher: {
     name: '研究员',
     icon: 'user-check',
-    chipClass: 'border-violetx/45 bg-violetx/10 text-[#cfc0ff]',
+    iconClass: 'text-violetx',
     nameClass: 'text-[#cfc0ff]',
   },
   system: {
     name: '系统消息',
     icon: 'terminal',
-    chipClass: 'border-frost/20 bg-frost/[0.05] text-frost/70',
-    nameClass: 'text-frost/65',
+    iconClass: 'text-frost/50',
+    nameClass: 'text-frost/60',
   },
 };
 
-function hintForKind(kind: StoryNode['kind']): string {
-  switch (kind) {
-    case 'prologue':
-      return '请阅读说明后，在下方选择是否建立连接。';
-    case 'interaction':
-      return '请在下方操作面板中作答。';
-    case 'explore':
-      return '可在下方查看虚拟细胞并启动模拟。';
-    default:
-      return '';
-  }
-}
+const REVEAL_LABEL: Partial<Record<StoryNode['kind'], string>> = {
+  prologue: '继续',
+  interaction: '继续',
+  explore: '开始探索',
+};
 
 export function DialogueBox({
   node,
@@ -46,6 +39,7 @@ export function DialogueBox({
   typewriterEnabled,
   onOpenKnowledge,
   onAdvance,
+  onRevealDecision,
   advancing,
 }: {
   node: StoryNode;
@@ -53,6 +47,7 @@ export function DialogueBox({
   typewriterEnabled: boolean;
   onOpenKnowledge: (id: KnowledgeId) => void;
   onAdvance: () => void;
+  onRevealDecision: () => void;
   advancing: boolean;
 }): JSX.Element {
   const sfx = useSfx();
@@ -65,7 +60,10 @@ export function DialogueBox({
   const meta = SPEAKER_META[current.speaker];
   const hasMore = safeIndex < lines.length - 1;
   const isLast = !hasMore;
-  const showCta = tw.done && isLast && node.kind === 'feedback';
+  const isAlert = current.tone === 'alert';
+  const isFeedback = node.kind === 'feedback';
+  const isDecisionKind = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
+  const revealLabel = REVEAL_LABEL[node.kind];
 
   const goNext = () => {
     if (!hasMore) return;
@@ -83,61 +81,34 @@ export function DialogueBox({
   };
 
   return (
-    <HoloPanel alert={current.tone === 'alert'} brackets className="px-3.5 py-3 sm:px-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={`flex h-6 w-6 shrink-0 items-center justify-center border ${meta.chipClass}`}>
-            <Icon name={meta.icon} className="h-3.5 w-3.5" />
-          </span>
-          <span className={`font-hud text-[11px] font-semibold tracking-[0.18em] ${meta.nameClass}`}>{meta.name}</span>
-          {current.tone === 'alert' && (
-            <span className="chip chip-alert px-1.5 py-0 text-[9.5px]">系统警报</span>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {lines.length > 1 && (
-            <>
-              <span className="hud-number text-[10.5px] text-frost/45">
-                {String(safeIndex + 1).padStart(2, '0')} / {String(lines.length).padStart(2, '0')}
-              </span>
-              <span className="flex items-center gap-1" aria-hidden="true">
-                {lines.map((_, i) => (
-                  <span
-                    key={i}
-                    className={`h-1 w-1.5 ${
-                      i === safeIndex ? 'bg-cyanx' : i < safeIndex ? 'bg-cyanx/40' : 'bg-frost/15'
-                    }`}
-                  />
-                ))}
-              </span>
-            </>
-          )}
-        </div>
+    <div data-alert={isAlert} className="vn-dialogue px-4 py-4 sm:px-6 sm:py-5">
+      <div className="flex items-center gap-2">
+        <Icon name={meta.icon} className={`h-3.5 w-3.5 shrink-0 ${meta.iconClass}`} />
+        <span className={`font-hud text-[12px] font-semibold tracking-[0.2em] ${meta.nameClass}`}>{meta.name}</span>
+        {isAlert && <span className="ml-1 text-[10.5px] font-medium tracking-[0.12em] text-alertx/90">系统警报</span>}
       </div>
 
       <div
         onClick={handleBodyClick}
-        className={`mt-2 min-h-[66px] sm:min-h-[78px] ${
-          !tw.done || hasMore ? 'cursor-pointer' : ''
-        }`}
+        className={`mt-3 min-h-[88px] sm:min-h-[128px] ${!tw.done || hasMore ? 'cursor-pointer' : ''}`}
         title={!tw.done ? '点击立即显示全文' : hasMore ? '点击继续' : undefined}
       >
         <p className="sr-only">{current.text}</p>
         <p
           aria-hidden="true"
-          className={`whitespace-pre-wrap text-[13.5px] leading-relaxed sm:text-sm ${
-            current.tone === 'alert' ? 'text-[#ffd3d7]' : 'text-frost/90'
+          className={`whitespace-pre-wrap text-[15px] leading-[1.9] sm:text-[15.5px] sm:leading-[1.95] ${
+            isAlert ? 'text-[#ffd3d7]' : 'text-frost/90'
           }`}
         >
           {tw.displayed}
           {!tw.done && (
-            <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-blink bg-cyanx" />
+            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-blink bg-cyanx" />
           )}
         </p>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-frost/10 pt-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           {node.knowledgeCards.slice(0, 2).map((kid) => {
             const k = KNOWLEDGE_MAP[kid];
             if (!k) return null;
@@ -149,7 +120,7 @@ export function DialogueBox({
                   sfx('open');
                   onOpenKnowledge(kid);
                 }}
-                className="chip transition-colors hover:border-cyanx/60 hover:text-frost"
+                className="inline-flex min-h-[32px] items-center gap-1.5 text-[11.5px] text-cyanx/70 transition-colors hover:text-cyanx"
                 title={`查看知识卡：${k.title}`}
               >
                 <Icon name="book-open" className="h-3 w-3" />
@@ -161,19 +132,24 @@ export function DialogueBox({
 
         <div className="ml-auto flex items-center gap-2">
           {!tw.done && (
-            <HoloButton size="sm" variant="ghost" icon="eye" onClick={tw.skip}>
+            <button
+              type="button"
+              onClick={tw.skip}
+              className="inline-flex min-h-[36px] items-center gap-1.5 px-1.5 text-[12px] text-frost/55 transition-colors hover:text-cyanx"
+            >
+              <Icon name="eye" className="h-3.5 w-3.5" />
               显示全文
-            </HoloButton>
+            </button>
           )}
           {tw.done && hasMore && (
             <HoloButton size="sm" variant="primary" iconRight="chevron-right" onClick={goNext}>
               继续
             </HoloButton>
           )}
-          {tw.done && isLast && showCta && (
+          {tw.done && isLast && isFeedback && (
             <HoloButton
               size="sm"
-              variant={node.cellState === 'alert' ? 'danger' : 'primary'}
+              variant={isAlert ? 'danger' : 'primary'}
               iconRight="arrow-right"
               loading={advancing}
               onClick={onAdvance}
@@ -181,11 +157,13 @@ export function DialogueBox({
               {node.primaryActionLabel ?? '继续'}
             </HoloButton>
           )}
-          {tw.done && isLast && !showCta && node.kind !== 'feedback' && (
-            <span className="text-[11px] leading-snug text-frost/45">{hintForKind(node.kind)}</span>
+          {tw.done && isLast && !isFeedback && isDecisionKind && revealLabel && (
+            <HoloButton size="sm" variant="primary" iconRight="arrow-right" onClick={onRevealDecision}>
+              {revealLabel}
+            </HoloButton>
           )}
         </div>
       </div>
-    </HoloPanel>
+    </div>
   );
 }

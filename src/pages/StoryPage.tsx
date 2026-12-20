@@ -12,7 +12,7 @@ import {
   ChapterIntro,
   ExitConfirm,
   KnowledgeModal,
-  SettingsModal,
+  StoryMenu,
 } from '../components/story/StoryOverlays';
 import { InteractionSwitch } from '../components/interactions/InteractionSwitch';
 import { ConsentPanel } from '../components/interactions/InteractionsCh1';
@@ -21,34 +21,6 @@ import { HoloButton, HoloPanel } from '../components/ui/Holo';
 import { useSfx } from '../hooks/useSfx';
 import { playSfx } from '../services/sound';
 import type { ChapterDef, ChapterId, GameSettings, KnowledgeId } from '../game/types';
-
-function HudIconButton({
-  icon,
-  label,
-  onClick,
-  active = false,
-}: {
-  icon: string;
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className={`flex h-9 w-9 items-center justify-center border transition-colors sm:h-10 sm:w-10 ${
-        active
-          ? 'border-cyanx/45 bg-cyanx/10 text-cyanx'
-          : 'border-frost/15 bg-ink/60 text-frost/75 hover:border-cyanx/60 hover:text-cyanx'
-      }`}
-    >
-      <Icon name={icon} className="h-4 w-4" />
-    </button>
-  );
-}
 
 export default function StoryPage(): JSX.Element {
   const navigate = useNavigate();
@@ -62,10 +34,13 @@ export default function StoryPage(): JSX.Element {
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledgeFocus, setKnowledgeFocus] = useState<KnowledgeId | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  // 剧情阶段：先逐步呈现角色对话（story），对话结束后再进入决策面板（decision）。
+  // 以节点 id 记录，节点切换后自动回到剧情阶段。
+  const [decisionNodeId, setDecisionNodeId] = useState<string | null>(null);
   const lastChapterRef = useRef<ChapterId | null>(null);
 
   const finished = session?.status === 'completed';
@@ -120,12 +95,6 @@ export default function StoryPage(): JSX.Element {
     }
   }, [advancing, node, advance, sfx]);
 
-  const toggleSound = () => {
-    const next = !settings.sound;
-    updateSettings({ sound: next });
-    if (next) playSfx('tap', true);
-  };
-
   const handleSettingsChange = (patch: Partial<GameSettings>) => {
     updateSettings(patch);
     if (patch.sound === true) playSfx('tap', true);
@@ -163,123 +132,126 @@ export default function StoryPage(): JSX.Element {
   }
 
   const chapter = CHAPTER_MAP[node.chapterId] ?? CHAPTER_MAP.prologue;
+  const chapterLabel =
+    chapter.id === 'prologue'
+      ? `序章 · ${chapter.title}`
+      : chapter.number != null
+        ? `第 ${chapter.number} 章 · ${chapter.title}`
+        : chapter.title;
   const answered = Math.min(TOTAL_QUESTIONS, Object.keys(session.answers).length);
   const isAlert = node.cellState === 'alert';
+  const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
+  const showDecision = canDecide && decisionNodeId === node.id;
+  const isExploreDecision = showDecision && node.kind === 'explore';
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col lg:h-[100dvh] lg:overflow-hidden">
       <LabEnvironment alert={isAlert} />
 
-      {/* 顶部 HUD */}
-      <header className="relative z-30 shrink-0 border-b border-cyanx/15 bg-ink/70 backdrop-blur-md">
-        <div className="mx-auto flex h-[54px] w-full max-w-[1560px] items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
-          <button
-            type="button"
-            onClick={() => {
-              sfx('tap');
-              setExitOpen(true);
-            }}
-            className="flex shrink-0 items-center gap-2"
-            aria-label="CELL-01 任务进行中，点击保存并退出"
-          >
-            <span className={`h-2 w-2 rounded-full ${isAlert ? 'bg-alertx' : 'bg-cyanx'} ${isAlert ? 'animate-pulse' : ''}`} />
-            <span className="font-display text-glow-cyan text-[12px] font-bold tracking-[0.14em] text-frost sm:text-sm sm:tracking-[0.2em]">
-              CELL-01
+      {/* 顶部：章节名 + 进度 + 二级菜单入口 */}
+      <header className="relative z-30 shrink-0">
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-ink/90 via-ink/45 to-transparent"
+          aria-hidden="true"
+        />
+        <div className="relative mx-auto flex h-14 w-full max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isAlert ? 'animate-pulse bg-alertx' : 'bg-cyanx'}`} />
+            <span className="shrink-0 text-[13px] font-medium tracking-wide text-frost/90 sm:text-sm">
+              {chapterLabel}
             </span>
-          </button>
+            <span className="hidden min-w-0 truncate font-hud text-[12px] tracking-[0.1em] text-frost/40 md:inline">
+              {node.sceneLabel}
+            </span>
+          </div>
 
-          <div className="hidden h-6 w-px bg-frost/10 sm:block" />
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="hud-kicker hidden md:inline">{chapter.code}</span>
-              <span className="truncate text-[12px] font-medium text-frost/85 sm:text-[13px]">
-                {chapter.number != null ? `第 ${chapter.number} 章 · ` : ''}
-                {chapter.title}
-              </span>
-            </div>
-            <div className="mt-1 flex items-center gap-2">
-              <div className="h-1 min-w-[36px] max-w-[220px] flex-1 overflow-hidden rounded-full bg-frost/10">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
+            <div
+              className="flex items-center gap-2"
+              role="progressbar"
+              aria-label="体验进度"
+              aria-valuemin={0}
+              aria-valuemax={TOTAL_QUESTIONS}
+              aria-valuenow={answered}
+            >
+              <div className="h-[3px] w-14 overflow-hidden rounded-full bg-frost/10 sm:w-24">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex transition-[width] duration-500"
+                  className="h-full rounded-full bg-cyanx/75 transition-[width] duration-500"
                   style={{ width: `${(answered / TOTAL_QUESTIONS) * 100}%` }}
                 />
               </div>
-              <span className="hud-number shrink-0 text-[10.5px] text-frost/55">
-                科研进度 {answered}/{TOTAL_QUESTIONS}
+              <span className="hud-number text-[11px] text-frost/55">
+                {answered}/{TOTAL_QUESTIONS}
               </span>
             </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <HudIconButton icon="book-open" label="打开科普知识库" onClick={() => openKnowledge(null)} />
-            <HudIconButton
-              icon={settings.sound ? 'volume-2' : 'volume-x'}
-              label={settings.sound ? '关闭音效' : '开启音效'}
-              onClick={toggleSound}
-              active={settings.sound}
-            />
-            <HudIconButton
-              icon="settings"
-              label="显示与音效设置"
+            <button
+              type="button"
+              aria-label="打开菜单"
+              title="菜单"
               onClick={() => {
                 sfx('tap');
-                setSettingsOpen(true);
+                setMenuOpen(true);
               }}
-            />
-            <HudIconButton
-              icon="log-out"
-              label="保存并退出"
-              onClick={() => {
-                sfx('tap');
-                setExitOpen(true);
-              }}
-            />
+              className="-mr-1.5 flex h-10 w-10 items-center justify-center rounded-full text-frost/70 transition-colors hover:bg-frost/[0.07] hover:text-cyanx"
+            >
+              <Icon name="menu" className="h-[18px] w-[18px]" />
+            </button>
           </div>
         </div>
       </header>
 
-      {/* 主内容 */}
-      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1560px] flex-1 flex-col gap-3 px-3 pb-6 pt-3 sm:px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(390px,470px)] lg:gap-4 lg:overflow-hidden lg:px-6 lg:pb-4 xl:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]">
-        <section className="relative h-[39dvh] min-h-[250px] max-h-[410px] w-full lg:h-full lg:min-h-0 lg:max-h-none">
-          <SceneStage session={session} node={node} preview={preview} />
+      {/* 主舞台 */}
+      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-3 px-3 pb-5 pt-1 sm:px-6 sm:pb-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
+        <section
+          className={`relative w-full ${
+            showDecision && !isExploreDecision
+              ? 'hidden lg:block'
+              : isExploreDecision
+                ? 'h-[34dvh] min-h-[230px] max-h-[340px] lg:h-full lg:min-h-0 lg:max-h-none'
+                : 'h-[40dvh] min-h-[250px] max-h-[420px] lg:h-full lg:min-h-0 lg:max-h-none'
+          }`}
+        >
+          <SceneStage session={session} node={node} preview={preview} dim={showDecision && !isExploreDecision} />
         </section>
 
-        <section className="scroll-thin flex min-h-0 flex-col gap-2.5 lg:overflow-y-auto lg:pb-1 lg:pr-1.5">
-          <DialogueBox
-            key={node.id}
-            node={node}
-            ctx={ctx}
-            typewriterEnabled={settings.typewriter}
-            onOpenKnowledge={openKnowledge}
-            onAdvance={() => void handleAdvance()}
-            advancing={advancing}
-          />
-
-          {node.kind === 'prologue' && <ConsentPanel />}
-
-          {(node.kind === 'interaction' || node.kind === 'explore') && (
-            <HoloPanel strong brackets className="px-3.5 py-3.5 sm:px-5 sm:py-4">
-              <InteractionSwitch node={node} />
-            </HoloPanel>
-          )}
-
-          {node.kind === 'feedback' && (
-            <div className="flex items-center gap-2 px-1 text-[11px] leading-snug text-frost/40">
-              <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-cyanx/60" />
-              进度已自动保存在本机；可随时点击右上角退出，下次从这里附近的进度继续。
+        <section className="scroll-thin flex min-h-0 flex-col lg:overflow-y-auto lg:pb-2 lg:pr-1">
+          {showDecision ? (
+            node.kind === 'prologue' ? (
+              <ConsentPanel />
+            ) : (
+              <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
+                <InteractionSwitch node={node} />
+              </div>
+            )
+          ) : (
+            <div className="flex flex-col lg:flex-1 lg:justify-end">
+              <DialogueBox
+                key={node.id}
+                node={node}
+                ctx={ctx}
+                typewriterEnabled={settings.typewriter}
+                onOpenKnowledge={openKnowledge}
+                onAdvance={() => void handleAdvance()}
+                onRevealDecision={() => {
+                  sfx('tap');
+                  setDecisionNodeId(node.id);
+                }}
+                advancing={advancing}
+              />
             </div>
           )}
         </section>
       </main>
 
-      <KnowledgeModal open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} focusId={knowledgeFocus} />
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+      <StoryMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
         settings={settings}
         onChange={handleSettingsChange}
+        onOpenKnowledge={() => openKnowledge(null)}
+        onExit={() => setExitOpen(true)}
       />
+      <KnowledgeModal open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} focusId={knowledgeFocus} />
       <ExitConfirm
         open={exitOpen}
         onClose={() => setExitOpen(false)}

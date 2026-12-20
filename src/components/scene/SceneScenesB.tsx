@@ -36,7 +36,7 @@ export function ReportScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyanx/60 to-transparent" />
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="font-hud text-[10px] tracking-[0.2em] text-frost/40">DOC-RPT-001 · 虚拟模拟</div>
+              <div className="font-hud text-[10px] tracking-[0.2em] text-frost/40">虚拟模拟数据</div>
               <div className="mt-0.5 truncate font-display text-sm font-semibold text-frost sm:text-base">《{programName}》</div>
             </div>
             <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-cyanx/40 bg-cyanx/10 text-cyanx">

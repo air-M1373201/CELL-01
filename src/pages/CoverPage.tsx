@@ -142,7 +142,7 @@ export default function CoverPage(): JSX.Element {
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-cyanx shadow-[0_0_10px_rgba(0,217,255,0.9)]" />
             <span className="hud-kicker truncate text-[10.5px] sm:text-[11px]">FUTURE BIO LAB</span>
-            <span className="hidden text-[11px] text-frost/40 sm:inline">// 虚拟细胞与 AI 科研协作调研</span>
+            <span className="hidden text-[11px] text-frost/40 sm:inline">// 虚拟细胞与 AI 科研协作体验</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
@@ -209,7 +209,7 @@ export default function CoverPage(): JSX.Element {
           {/* 文字与入口 */}
           <section className="order-2 text-center lg:order-1 lg:text-left">
             <div className="hud-kicker text-[10.5px] sm:text-[11px]">
-              iGEM · VIRTUAL CELL × AI AGENT · 沉浸式互动科普调研
+              iGEM · VIRTUAL CELL × AI AGENT · 沉浸式互动叙事
             </div>
 
             <h1 className="font-display text-glow-cyan mt-2 text-[46px] font-bold leading-none tracking-[0.08em] text-frost sm:text-6xl lg:text-7xl xl:text-[84px]">
@@ -231,7 +231,7 @@ export default function CoverPage(): JSX.Element {
 
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
               <span className="chip">约 8–12 分钟</span>
-              <span className="chip">17 项调研题目</span>
+              <span className="chip">17 次科研决策</span>
               <span className="chip">匿名参与</span>
               <span className="chip">自愿退出</span>
               <span className="chip">无标准答案</span>
