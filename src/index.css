@@ -307,17 +307,166 @@ button {
     box-shadow: 0 20px 48px rgba(0, 0, 0, 0.4);
   }
 
-  .vn-dialogue {
+  /* ── 场景式对话：角色立绘 ── */
+  .character-portrait {
     position: relative;
-    background: linear-gradient(180deg, rgba(10, 21, 40, 0.62) 0%, rgba(5, 12, 24, 0.88) 100%);
-    border: 1px solid rgba(130, 180, 235, 0.16);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.32);
+    line-height: 0;
+    transition:
+      opacity 0.4s ease,
+      filter 0.4s ease;
   }
 
-  .vn-dialogue[data-alert='true'] {
-    border-color: rgba(255, 82, 99, 0.42);
+  .character-portrait .character-img {
+    display: block;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* 站立人物：外层定位容器决定高度，宽度按立绘比例自适应 */
+  .character-player,
+  .character-researcher {
+    height: 100%;
+    width: max-content;
+  }
+
+  .character-player .character-img,
+  .character-researcher .character-img {
+    height: 100%;
+    width: auto;
+    max-width: none;
+    filter: drop-shadow(0 18px 30px rgba(2, 7, 18, 0.6));
+  }
+
+  /* CELL-01：外层定位容器决定宽度，带轻微悬浮与呼吸动画 */
+  .character-cell {
+    width: 100%;
+    height: auto;
+    animation: character-float 6.5s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .character-cell .character-img {
+    width: 100%;
+    height: auto;
+  }
+
+  .character-aura {
+    position: absolute;
+    inset: 12%;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(0, 217, 255, 0.34) 0%, rgba(67, 138, 255, 0.16) 46%, transparent 72%);
+    filter: blur(16px);
+    pointer-events: none;
+    animation: character-breathe 6.5s ease-in-out infinite;
+  }
+
+  .character-portrait.is-muted {
+    opacity: 0.76;
+    filter: brightness(0.84) saturate(0.92);
+  }
+
+  .character-player.is-active .character-img,
+  .character-researcher.is-active .character-img {
+    filter: drop-shadow(0 18px 30px rgba(2, 7, 18, 0.6)) brightness(1.04);
+  }
+
+  .character-cell.is-active .character-img {
+    filter: drop-shadow(0 0 24px rgba(0, 217, 255, 0.35));
+  }
+
+  @keyframes character-float {
+    0%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    50% {
+      transform: translateY(-10px) scale(1.018);
+    }
+  }
+
+  @keyframes character-breathe {
+    0%,
+    100% {
+      opacity: 0.75;
+      transform: scale(0.96);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+  }
+
+  /* ── 场景式对话：悬浮对话气泡 ── */
+  .speech-bubble {
+    --bubble-bg: rgba(8, 18, 35, 0.93);
+    --bubble-border: rgba(140, 190, 240, 0.26);
+    position: absolute;
+    z-index: 20;
+    pointer-events: auto;
+    width: fit-content;
+    padding: 0.8rem 0.95rem 0.85rem;
+    border-radius: 18px;
+    background: var(--bubble-bg);
+    border: 1px solid var(--bubble-border);
+    box-shadow:
+      0 20px 50px rgba(0, 0, 0, 0.5),
+      0 0 0 1px rgba(0, 0, 0, 0.25);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .speech-bubble[data-alert='true'] {
+    --bubble-bg: rgba(26, 10, 16, 0.94);
+    --bubble-border: rgba(255, 82, 99, 0.5);
+  }
+
+  @media (min-width: 640px) {
+    .speech-bubble {
+      padding: 1rem 1.15rem 1.05rem;
+      border-radius: 20px;
+    }
+  }
+
+  .bubble-tail {
+    position: absolute;
+    z-index: 0;
+    width: 16px;
+    height: 16px;
+    background: var(--bubble-bg);
+    border-style: solid;
+    border-width: 0;
+    border-color: var(--bubble-border);
+    transform: rotate(45deg);
+  }
+
+  /* ── 场景式对话：系统终端通知 ── */
+  .system-notice {
+    --notice-border: rgba(150, 185, 225, 0.26);
+    position: absolute;
+    z-index: 20;
+    pointer-events: auto;
+    padding: 0.7rem 0.9rem 0.8rem;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(6, 14, 27, 0.94) 0%, rgba(4, 10, 20, 0.96) 100%);
+    border: 1px solid var(--notice-border);
+    border-left: 2px solid rgba(0, 217, 255, 0.55);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .system-notice[data-alert='true'] {
+    --notice-border: rgba(255, 82, 99, 0.5);
+    border-left-color: rgba(255, 82, 99, 0.9);
+    background: linear-gradient(180deg, rgba(26, 10, 16, 0.95) 0%, rgba(14, 6, 10, 0.97) 100%);
+  }
+
+  @media (min-width: 640px) {
+    .system-notice {
+      padding: 0.85rem 1.1rem 0.95rem;
+      border-radius: 16px;
+    }
   }
 
   .chip {

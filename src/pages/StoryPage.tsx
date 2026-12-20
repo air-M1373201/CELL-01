@@ -7,7 +7,10 @@ import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { COMPLETE_NODE_ID, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
-import { DialogueBox } from '../components/story/DialogueBox';
+import { SceneDialogue } from '../components/story/SceneDialogue';
+import { getSceneCast, getStageLines } from '../components/story/stageScript';
+import { CharacterStage } from '../components/characters/CharacterStage';
+import type { StageCharacter } from '../components/characters/placements';
 import {
   ChapterIntro,
   ExitConfirm,
@@ -15,6 +18,7 @@ import {
   StoryMenu,
 } from '../components/story/StoryOverlays';
 import { InteractionSwitch } from '../components/interactions/InteractionSwitch';
+import { PublishPreviewStrip } from '../components/interactions/PublishPreviewStrip';
 import { ConsentPanel } from '../components/interactions/InteractionsCh1';
 import { Icon } from '../components/ui/Icon';
 import { HoloButton, HoloPanel } from '../components/ui/Holo';
@@ -49,6 +53,8 @@ export default function StoryPage(): JSX.Element {
     [session, finished],
   );
   const ctx = useMemo(() => (session && node ? getStoryContext(session) : null), [session, node]);
+  const stageLines = useMemo(() => (node && ctx ? getStageLines(node, ctx) : null), [node?.id]);
+  const cast = useMemo<StageCharacter[]>(() => (stageLines ? getSceneCast(stageLines) : ['player']), [stageLines]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -145,7 +151,7 @@ export default function StoryPage(): JSX.Element {
   const isExploreDecision = showDecision && node.kind === 'explore';
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col lg:h-[100dvh] lg:overflow-hidden">
+    <div className="relative flex h-[100dvh] flex-col overflow-hidden">
       <LabEnvironment alert={isAlert} />
 
       {/* 顶部：章节名 + 进度 + 二级菜单入口 */}
@@ -200,48 +206,57 @@ export default function StoryPage(): JSX.Element {
         </div>
       </header>
 
-      {/* 主舞台 */}
-      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-3 px-3 pb-5 pt-1 sm:px-6 sm:pb-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
-        <section
-          className={`relative w-full ${
-            showDecision && !isExploreDecision
-              ? 'hidden lg:block'
-              : isExploreDecision
-                ? 'h-[34dvh] min-h-[230px] max-h-[340px] lg:h-full lg:min-h-0 lg:max-h-none'
-                : 'h-[40dvh] min-h-[250px] max-h-[420px] lg:h-full lg:min-h-0 lg:max-h-none'
-          }`}
-        >
-          <SceneStage session={session} node={node} preview={preview} dim={showDecision && !isExploreDecision} />
-        </section>
-
-        <section className="scroll-thin flex min-h-0 flex-col lg:overflow-y-auto lg:pb-2 lg:pr-1">
-          {showDecision ? (
-            node.kind === 'prologue' ? (
+      {isExploreDecision ? (
+        /* 虚拟细胞探索：保留可交互的虚拟细胞模型 + 探索面板 */
+        <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-3 overflow-y-auto scroll-thin px-3 pb-5 pt-1 sm:px-6 sm:pb-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
+          <section className="relative h-[34dvh] min-h-[230px] max-h-[340px] w-full shrink-0 lg:h-full lg:min-h-0 lg:max-h-none">
+            <SceneStage session={session} node={node} preview={preview} />
+          </section>
+          <section className="scroll-thin flex min-h-0 flex-col lg:overflow-y-auto lg:pb-2 lg:pr-1">
+            <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
+              <InteractionSwitch node={node} />
+            </div>
+          </section>
+        </main>
+      ) : showDecision ? (
+        /* 答题阶段：角色立绘缩小退到场景一侧/上方，为题目与选项留出空间 */
+        <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col overflow-y-auto scroll-thin lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
+          <section
+            aria-hidden="true"
+            className="relative h-[19dvh] min-h-[150px] max-h-[210px] w-full shrink-0 overflow-hidden lg:h-full lg:min-h-0 lg:max-h-none"
+          >
+            <CharacterStage cast={cast} speaking={null} mode="decision" reducedMotion={settings.reducedMotion} />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-ink/85 lg:h-16 lg:to-ink/25" />
+          </section>
+          <section className="flex min-h-0 flex-col px-3 pb-6 pt-3 sm:px-6 lg:overflow-y-auto lg:px-0 lg:pb-2 lg:pr-1 lg:pt-0">
+            {node.kind === 'prologue' ? (
               <ConsentPanel />
             ) : (
               <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
+                {node.questionId === 'Q07' && <PublishPreviewStrip choice={preview.publishState ?? null} />}
                 <InteractionSwitch node={node} />
               </div>
-            )
-          ) : (
-            <div className="flex flex-col lg:flex-1 lg:justify-end">
-              <DialogueBox
-                key={node.id}
-                node={node}
-                ctx={ctx}
-                typewriterEnabled={settings.typewriter}
-                onOpenKnowledge={openKnowledge}
-                onAdvance={() => void handleAdvance()}
-                onRevealDecision={() => {
-                  sfx('tap');
-                  setDecisionNodeId(node.id);
-                }}
-                advancing={advancing}
-              />
-            </div>
-          )}
-        </section>
-      </main>
+            )}
+          </section>
+        </main>
+      ) : (
+        /* 剧情阶段：场景背景 + 角色立绘 + 锚定在发言角色旁的对话气泡 */
+        <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col">
+          <SceneDialogue
+            node={node}
+            ctx={ctx}
+            typewriterEnabled={settings.typewriter}
+            reducedMotion={settings.reducedMotion}
+            onOpenKnowledge={openKnowledge}
+            onAdvance={() => void handleAdvance()}
+            onRevealDecision={() => {
+              sfx('tap');
+              setDecisionNodeId(node.id);
+            }}
+            advancing={advancing}
+          />
+        </main>
+      )}
 
       <StoryMenu
         open={menuOpen}
