@@ -146,6 +146,7 @@ export function useSubmitGuard(): {
         await fn();
       } catch (err) {
         setError(err instanceof Error ? err.message : '操作未完成，请重试。');
+      } finally {
         setSubmitting(false);
       }
     },
