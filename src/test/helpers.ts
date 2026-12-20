@@ -1,6 +1,12 @@
 import { TOTAL_QUESTIONS } from '../data/chapters';
 import { QUESTIONS, getOptionLabel } from '../data/questions';
-import { applyReauthChoice, clonePermissions, getInitialPermissions, resolveDirectionForAnswer } from '../game/branching';
+import {
+  applyReauthChoice,
+  clonePermissions,
+  getInitialPermissions,
+  getQ06PresentationOrder,
+  resolveDirectionForAnswer,
+} from '../game/branching';
 import type {
   AnswerRecord,
   BranchState,
@@ -23,8 +29,6 @@ export interface SessionSpec {
   q07?: string;
   trust?: {
     Q08?: TrustOptionId;
-    Q09?: TrustOptionId;
-    Q10?: TrustOptionId;
     Q11?: TrustOptionId;
     Q12?: TrustOptionId;
     Q14?: TrustOptionId;
@@ -46,14 +50,16 @@ export const DEFAULT_ALLOCATION: Record<string, number> = {
   usability: 1,
 };
 
-const TRUST_DEFAULT: Record<'Q08' | 'Q09' | 'Q10' | 'Q11' | 'Q12' | 'Q14', TrustOptionId> = {
+const TRUST_DEFAULT: Record<'Q08' | 'Q11' | 'Q12' | 'Q14', TrustOptionId> = {
   Q08: 'T3',
-  Q09: 'T3',
-  Q10: 'T3',
   Q11: 'T3',
   Q12: 'T3',
   Q14: 'T3',
 };
+
+function answerAt(index: number): string {
+  return new Date(Date.UTC(2026, 10, 27, 8, 0, index)).toISOString();
+}
 
 const COLLAB_MAP: Record<'A' | 'B' | 'C', CollaborationModeId> = {
   A: 'command',
@@ -81,7 +87,7 @@ function makeAnswer(
     answerText: extra.answerText ?? '',
     answerData,
     skipped: Boolean(extra.skipped),
-    answeredAt: new Date(Date.UTC(2026, 10, 27, 8, 0, index)).toISOString(),
+    answeredAt: answerAt(index),
     responseTimeMs: 4200 + index * 100,
   };
 }
@@ -94,7 +100,7 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   const collab = spec.collab ?? 'B';
   const protocol = spec.protocol ?? 'B';
   const q05 = spec.q05 ?? 'B';
-  const q06 = spec.q06 ?? ['basis', 'process', 'limitations'];
+  const q06 = spec.q06 ?? ['basis', 'limitations'];
   const q07 = spec.q07 ?? 'C';
   const trust = { ...TRUST_DEFAULT, ...(spec.trust ?? {}) };
   const q13 = spec.q13 ?? ['D', 'B'];
@@ -136,13 +142,13 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   answers.Q04 = makeAnswer('Q04', [protocol], { protocol, permissions: initialPermissions }, 4);
   answers.Q05 = makeAnswer('Q05', [q05], { optionId: q05 }, 5);
   answers.Q06 = makeAnswer('Q06', q06, {
-    viewedOrder: q06,
-    viewedCount: q06.length,
-    firstFocus: q06[0] ?? null,
-    directContinue: q06.length === 0,
+    selected: q06,
+    presentationOrder: getQ06PresentationOrder(sessionId),
+    submitted: true,
+    submittedAt: answerAt(6),
   }, 6);
   answers.Q07 = makeAnswer('Q07', [q07], { optionId: q07 }, 7);
-  (['Q08', 'Q09', 'Q10', 'Q11', 'Q12', 'Q14'] as const).forEach((qid, i) => {
+  (['Q08', 'Q11', 'Q12', 'Q14'] as const).forEach((qid, i) => {
     answers[qid] = makeAnswer(qid, [trust[qid]], { trustScore: null }, 8 + i);
   });
   answers.Q13 = makeAnswer('Q13', q13, {

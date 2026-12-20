@@ -15,7 +15,7 @@ export interface StageLine {
 
 /** 适合以“玩家说出口”的方式呈现的单选题（观点/方案选择类） */
 const ECHO_OPTION_QUESTIONS = ['Q01', 'Q03', 'Q04', 'Q05', 'Q07', 'Q15'];
-const ECHO_TRUST_QUESTIONS = ['Q08', 'Q09', 'Q10', 'Q11', 'Q12', 'Q14'];
+const ECHO_TRUST_QUESTIONS = ['Q08', 'Q11', 'Q12', 'Q14'];
 const ECHO_LETTER_MAX_CHARS = 96;
 
 function buildPlayerEcho(questionId: string, answer: NonNullable<StoryContext['answers'][keyof StoryContext['answers']]>): string | null {

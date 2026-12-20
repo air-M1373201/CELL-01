@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
-import { CHAPTER_MAP } from '../data/chapters';
+import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
+import { QUESTIONS } from '../data/questions';
 import { getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { CELL01Core } from '../components/cell/CELL01Core';
@@ -19,22 +20,22 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'dna',
       title: '项目背景',
-      body: 'CELL-01 是 iGEM 团队「虚拟细胞与 AI Agent 自迭代」项目的沉浸式科普调研环节。你将以研究员身份进入一间未来生命科学实验室，与虚拟细胞 AI Agent「CELL-01」一起完成 17 项科研协作决策，体验并思考 AI 参与生命科学研究的可能方式、边界与责任。',
+      body: `CELL-01 是 iGEM 团队「虚拟细胞与 AI Agent 自迭代」项目的沉浸式科普调研环节。你将以研究员身份进入一间未来生命科学实验室，与虚拟细胞 AI Agent「CELL-01」一起完成 ${TOTAL_QUESTIONS} 项科研协作决策，体验并思考 AI 参与生命科学研究的可能方式、边界与责任。`,
     },
     {
       icon: 'list-checks',
       title: '调研内容',
-      body: '体验包含序章与 6 个章节、17 项调研题目，预计约 8–12 分钟（原剧情文档预估 10–15 分钟，实际时长因阅读与思考速度而异）。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。',
+      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 项调研题目和 7 张可自由查阅的科普知识卡，预计约 8–12 分钟（实际时长因阅读与思考速度而异）。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
     },
     {
       icon: 'shield',
       title: '匿名与自愿',
-      body: '参与完全自愿，可随时退出。我们不收集姓名、手机号、学校、班级等可识别个人身份的信息；系统仅生成随机匿名编号，记录你的选择、查阅顺序、作答时间与耗时。',
+      body: '参与完全自愿，可随时退出；开放反馈与后续访谈均为选填。我们不收集姓名、电话号码、学校、精确位置等可识别个人身份的信息；系统仅生成随机匿名编号，记录你的选择、作答时间与耗时。',
     },
     {
       icon: 'database',
       title: '数据用途与存储',
-      body: '数据仅用于 iGEM 团队科普调研的统计分析。默认保存在你当前使用的浏览器中（LocalStorage），并支持导出为 JSON / CSV；如现场部署了调研服务器，匿名作答会同步提交至该服务器，仅研究人员可访问。',
+      body: '匿名作答仅用于 iGEM 团队科普调研的统计分析。默认保存在你当前使用的浏览器本地（LocalStorage），可在研究人员页面导出为 JSON / CSV；不同设备之间不会自动汇总，需要研究人员在本机导出后汇总。如活动组织者单独配置了调研服务器，匿名作答才会同步至该服务器。面向未成年人开展时，由活动组织者确认知情同意与数据管理要求。',
     },
     {
       icon: 'info',
@@ -92,7 +93,7 @@ export default function CoverPage(): JSX.Element {
   const [starting, setStarting] = useState(false);
 
   const inProgress = session?.status === 'in_progress';
-  const answeredCount = inProgress && session ? Object.keys(session.answers).length : 0;
+  const answeredCount = inProgress && session ? QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length : 0;
   const resumeNode = inProgress && session ? getStoryNode(session.currentNodeId) : null;
   const resumeChapter = CHAPTER_MAP[resumeNode?.chapterId ?? 'prologue'] ?? CHAPTER_MAP.prologue;
 
@@ -225,13 +226,13 @@ export default function CoverPage(): JSX.Element {
             </p>
 
             <p className="mx-auto mt-2.5 max-w-xl text-[12.5px] leading-relaxed text-frost/50 lg:mx-0 lg:text-[13px]">
-              进入未来生命科学实验室，与虚拟细胞 AI Agent 一起完成 17 项科研协作决策。
+              进入未来生命科学实验室，与虚拟细胞 AI Agent 一起完成 {TOTAL_QUESTIONS} 项科研协作决策。
               你的每一个选择，都将成为未来科研系统设计的参考。
             </p>
 
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
               <span className="chip">约 8–12 分钟</span>
-              <span className="chip">17 次科研决策</span>
+              <span className="chip">{TOTAL_QUESTIONS} 次科研决策</span>
               <span className="chip">匿名参与</span>
               <span className="chip">自愿退出</span>
               <span className="chip">无标准答案</span>
@@ -288,7 +289,7 @@ export default function CoverPage(): JSX.Element {
             {inProgress && session && (
               <p className="mx-auto mt-2.5 flex max-w-xl items-center justify-center gap-1.5 text-[11.5px] text-frost/50 lg:mx-0 lg:justify-start">
                 <Icon name="save" className="h-3.5 w-3.5 shrink-0 text-cyanx/70" />
-                检测到未完成任务：已完成 {answeredCount}/17 题 · 当前「{resumeChapter.title}」· 进度已自动保存
+                检测到未完成任务：已完成 {answeredCount}/{TOTAL_QUESTIONS} 题 · 当前「{resumeChapter.title}」· 进度已自动保存
               </p>
             )}
             {!inProgress && hydrated && lastCompleted?.completedAt && (
@@ -361,7 +362,7 @@ export default function CoverPage(): JSX.Element {
         }
       >
         <p className="text-sm leading-relaxed text-frost/85">
-          你有一份未完成的进度（已完成 <span className="hud-number text-cyanx">{answeredCount}</span>/17 题，当前「
+          你有一份未完成的进度（已完成 <span className="hud-number text-cyanx">{answeredCount}</span>/{TOTAL_QUESTIONS} 题，当前「
           {resumeChapter.title}」）。
         </p>
         <p className="mt-2 text-xs leading-relaxed text-frost/55">

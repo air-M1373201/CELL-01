@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { HoloButton } from '../ui/Holo';
 import { Icon } from '../ui/Icon';
 import { useTypewriter } from '../../hooks/useTypewriter';
 import { useSfx } from '../../hooks/useSfx';
-import { KNOWLEDGE_MAP } from '../../data/knowledge';
+import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP } from '../../data/knowledge';
 import { CharacterStage } from '../characters/CharacterStage';
 import { SpeechBubble, type BubbleSpeaker } from '../characters/SpeechBubble';
 import { SystemNotice } from '../characters/SystemNotice';
@@ -26,6 +26,7 @@ export interface SceneDialogueProps {
   typewriterEnabled: boolean;
   reducedMotion: boolean;
   onOpenKnowledge: (id: KnowledgeId) => void;
+  onOpenAutoCard: (id: KnowledgeId) => void;
   onAdvance: () => void;
   onRevealDecision: () => void;
   advancing: boolean;
@@ -41,6 +42,7 @@ export function SceneDialogue({
   typewriterEnabled,
   reducedMotion,
   onOpenKnowledge,
+  onOpenAutoCard,
   onAdvance,
   onRevealDecision,
   advancing,
@@ -63,8 +65,24 @@ export function SceneDialogue({
   const hasMore = safeIndex < lines.length - 1;
   const isLast = !hasMore;
   const isFeedback = node.kind === 'feedback';
+  const isNarrative = node.kind === 'narrative';
   const isDecisionKind = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
   const revealLabel = REVEAL_LABEL[node.kind];
+
+  // 自动科普卡片：当前节点绑定了尚未阅读的卡片，且最后一句台词已完整显示时触发一次
+  const pendingAutoCard = useMemo(() => {
+    const seen = new Set(ctx.session.cardsSeen ?? []);
+    return KNOWLEDGE_CARDS.find((c) => c.triggerNodeId === node.id && !seen.has(c.id)) ?? null;
+  }, [node.id, ctx.session.cardsSeen]);
+  const autoCardFiredRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingAutoCard) return;
+    if (!(tw.done && isLast)) return;
+    const key = `${node.id}:${pendingAutoCard.id}`;
+    if (autoCardFiredRef.current === key) return;
+    autoCardFiredRef.current = key;
+    onOpenAutoCard(pendingAutoCard.id);
+  }, [pendingAutoCard, tw.done, isLast, node.id, onOpenAutoCard]);
 
   const goNext = () => {
     if (!hasMore) return;
@@ -128,7 +146,7 @@ export function SceneDialogue({
             继续
           </HoloButton>
         )}
-        {tw.done && isLast && isFeedback && (
+        {tw.done && isLast && (isFeedback || isNarrative) && (
           <HoloButton
             size="sm"
             variant={isAlert ? 'danger' : 'primary'}
@@ -139,7 +157,7 @@ export function SceneDialogue({
             {node.primaryActionLabel ?? '继续'}
           </HoloButton>
         )}
-        {tw.done && isLast && !isFeedback && isDecisionKind && revealLabel && (
+        {tw.done && isLast && !isFeedback && !isNarrative && isDecisionKind && revealLabel && (
           <HoloButton size="sm" variant="primary" iconRight="arrow-right" onClick={onRevealDecision}>
             {revealLabel}
           </HoloButton>

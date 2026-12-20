@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
+import { QUESTIONS } from '../data/questions';
 import { COMPLETE_NODE_ID, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
@@ -14,6 +15,7 @@ import type { StageCharacter } from '../components/characters/placements';
 import {
   ChapterIntro,
   ExitConfirm,
+  KnowledgeAutoCard,
   KnowledgeModal,
   StoryMenu,
 } from '../components/story/StoryOverlays';
@@ -33,11 +35,14 @@ export default function StoryPage(): JSX.Element {
   const preview = useGameStore((s) => s.preview);
   const settings = useGameStore((s) => s.settings);
   const advance = useGameStore((s) => s.advance);
+  const markCardSeen = useGameStore((s) => s.markCardSeen);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const sfx = useSfx();
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledgeFocus, setKnowledgeFocus] = useState<KnowledgeId | null>(null);
+  const [autoCardId, setAutoCardId] = useState<KnowledgeId | null>(null);
+  const [autoCardBusy, setAutoCardBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
@@ -89,8 +94,30 @@ export default function StoryPage(): JSX.Element {
     setKnowledgeOpen(true);
   }, []);
 
+  const handleOpenAutoCard = useCallback(
+    (id: KnowledgeId) => {
+      sfx('open');
+      setAutoCardId(id);
+    },
+    [sfx],
+  );
+
+  const handleAutoCardContinue = useCallback(async () => {
+    if (!autoCardId || autoCardBusy) return;
+    setAutoCardBusy(true);
+    try {
+      await markCardSeen(autoCardId);
+    } catch (error) {
+      console.error('[CELL-01] 记录科普卡片阅读状态失败', error);
+    } finally {
+      setAutoCardBusy(false);
+      setAutoCardId(null);
+      sfx('tap');
+    }
+  }, [autoCardId, autoCardBusy, markCardSeen, sfx]);
+
   const handleAdvance = useCallback(async () => {
-    if (advancing) return;
+    if (advancing || autoCardId) return;
     setAdvancing(true);
     const isFinal = node?.next === COMPLETE_NODE_ID;
     sfx(isFinal ? 'seal' : 'advance');
@@ -99,7 +126,7 @@ export default function StoryPage(): JSX.Element {
     } finally {
       setAdvancing(false);
     }
-  }, [advancing, node, advance, sfx]);
+  }, [advancing, autoCardId, node, advance, sfx]);
 
   const handleSettingsChange = (patch: Partial<GameSettings>) => {
     updateSettings(patch);
@@ -144,7 +171,7 @@ export default function StoryPage(): JSX.Element {
       : chapter.number != null
         ? `第 ${chapter.number} 章 · ${chapter.title}`
         : chapter.title;
-  const answered = Math.min(TOTAL_QUESTIONS, Object.keys(session.answers).length);
+  const answered = QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
   const isAlert = node.cellState === 'alert';
   const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
   const showDecision = canDecide && decisionNodeId === node.id;
@@ -248,6 +275,7 @@ export default function StoryPage(): JSX.Element {
             typewriterEnabled={settings.typewriter}
             reducedMotion={settings.reducedMotion}
             onOpenKnowledge={openKnowledge}
+            onOpenAutoCard={handleOpenAutoCard}
             onAdvance={() => void handleAdvance()}
             onRevealDecision={() => {
               sfx('tap');
@@ -266,7 +294,17 @@ export default function StoryPage(): JSX.Element {
         onOpenKnowledge={() => openKnowledge(null)}
         onExit={() => setExitOpen(true)}
       />
-      <KnowledgeModal open={knowledgeOpen} onClose={() => setKnowledgeOpen(false)} focusId={knowledgeFocus} />
+      <KnowledgeModal
+        open={knowledgeOpen}
+        onClose={() => setKnowledgeOpen(false)}
+        focusId={knowledgeFocus}
+        seenIds={session.cardsSeen ?? []}
+      />
+      <KnowledgeAutoCard
+        cardId={autoCardId}
+        onContinue={() => void handleAutoCardContinue()}
+        continuing={autoCardBusy}
+      />
       <ExitConfirm
         open={exitOpen}
         onClose={() => setExitOpen(false)}

@@ -5,6 +5,7 @@ import type {
   FollowUpRecord,
   GameSession,
   GameSettings,
+  KnowledgeId,
   QuestionId,
   ScenePreview,
 } from './types';
@@ -19,6 +20,12 @@ import {
 } from './recordBuilder';
 
 const MAX_RESPONSE_TIME_MS = 30 * 60 * 1000;
+
+// 第四轮调整移除了 Q09/Q10 交互节点；旧存档若停留在这些节点，迁移到对应的叙述节点
+const LEGACY_NODE_REMAP: Record<string, string> = {
+  ch4_fb09: 'ch4_q10',
+  ch4_fb10: 'ch4_q11',
+};
 
 function loadSettings(): GameSettings {
   const prefersReduced =
@@ -70,8 +77,14 @@ export interface GameStore {
   hydrate: () => Promise<void>;
   startNewSession: () => Promise<GameSession>;
   giveConsent: (accept: boolean) => Promise<void>;
-  answerQuestion: (questionId: QuestionId, payload: AnswerPayload) => Promise<GameSession['answers'][QuestionId] | null>;
+  answerQuestion: (
+    questionId: QuestionId,
+    payload: AnswerPayload,
+    options?: { stay?: boolean },
+  ) => Promise<GameSession['answers'][QuestionId] | null>;
+  completeAnsweredNode: () => Promise<void>;
   advance: () => Promise<void>;
+  markCardSeen: (cardId: KnowledgeId) => Promise<void>;
   setPreview: (patch: Partial<ScenePreview>) => void;
   resetPreview: () => void;
   updateSettings: (patch: Partial<GameSettings>) => void;
@@ -100,7 +113,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         session = await surveyService.getSession(currentId);
       }
       if (session && session.status === 'in_progress') {
-        session = { ...session, nodeEnteredAt: Date.now() };
+        const mappedNode = LEGACY_NODE_REMAP[session.currentNodeId];
+        session = {
+          ...session,
+          cardsSeen: session.cardsSeen ?? [],
+          currentNodeId: mappedNode && !STORY_NODE_MAP[session.currentNodeId] ? mappedNode : session.currentNodeId,
+          nodeEnteredAt: Date.now(),
+        };
       }
       const sessions = await surveyService.listSessions();
       const completed = sessions
@@ -131,6 +150,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       nodeEnteredAt: now,
       answers: {},
       branch: {},
+      cardsSeen: [],
     };
     set({ session, preview: {} });
     await saveSessionSafe(session);
@@ -166,7 +186,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await saveSessionSafe(updated);
   },
 
-  answerQuestion: async (questionId, payload) => {
+  answerQuestion: async (questionId, payload, options) => {
     const session = get().session;
     if (!session || session.status !== 'in_progress') return null;
     const node = getStoryNode(session.currentNodeId);
@@ -175,6 +195,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     getQuestion(questionId);
     const nextNodeId = getNextNodeId(node);
     if (!nextNodeId) throw new Error(`剧情节点 ${node.id} 缺少下一节点。`);
+    const stay = Boolean(options?.stay);
 
     const now = Date.now();
     const iso = new Date(now).toISOString();
@@ -189,14 +210,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
       responseTimeMs,
     });
 
-    const updated: GameSession = {
-      ...session,
-      answers: { ...session.answers, [questionId]: built.answer },
-      branch: built.branchAfter,
-      currentNodeId: nextNodeId,
-      nodeEnteredAt: now,
-      updatedAt: iso,
-    };
+    const updated: GameSession = stay
+      ? {
+          ...session,
+          answers: { ...session.answers, [questionId]: built.answer },
+          branch: built.branchAfter,
+          updatedAt: iso,
+        }
+      : {
+          ...session,
+          answers: { ...session.answers, [questionId]: built.answer },
+          branch: built.branchAfter,
+          currentNodeId: nextNodeId,
+          nodeEnteredAt: now,
+          updatedAt: iso,
+        };
 
     const response = createResponseRecord({
       session: updated,
@@ -206,7 +234,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       totalElapsedMs: computeTotalElapsed(session, now),
     });
 
-    set({ session: updated, preview: {} });
+    set({ session: updated, preview: stay ? get().preview : {} });
     try {
       await surveyService.saveResponse(response);
       await saveSessionSafe(updated);
@@ -214,6 +242,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
       console.error('[CELL-01] 保存作答记录失败', error);
     }
     return built.answer;
+  },
+
+  completeAnsweredNode: async () => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress') return;
+    const node = getStoryNode(session.currentNodeId);
+    if (!node || node.kind !== 'interaction' || !node.questionId) return;
+    if (!session.answers[node.questionId]) return;
+    const next = getNextNodeId(node);
+    if (!next || !STORY_NODE_MAP[next]) return;
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    const updated: GameSession = {
+      ...session,
+      currentNodeId: next,
+      nodeEnteredAt: now,
+      updatedAt: iso,
+    };
+    set({ session: updated, preview: {} });
+    await saveSessionSafe(updated);
   },
 
   advance: async () => {
@@ -251,6 +299,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
       updatedAt: iso,
     };
     set({ session: updated, preview: {} });
+    await saveSessionSafe(updated);
+  },
+
+  markCardSeen: async (cardId) => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress' || session.isDemo) return;
+    const seen = session.cardsSeen ?? [];
+    if (seen.includes(cardId)) return;
+    const iso = new Date().toISOString();
+    const updated: GameSession = {
+      ...session,
+      cardsSeen: [...seen, cardId],
+      updatedAt: iso,
+    };
+    set({ session: updated });
     await saveSessionSafe(updated);
   },
 

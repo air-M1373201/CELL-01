@@ -15,7 +15,6 @@ interface Persona {
   q07: Record<string, number>;
   q15: Record<string, number>;
   q16: Record<string, number>;
-  q06Range: [number, number];
   q06First: string[];
   q13Range: [number, number];
   q13First: string[];
@@ -36,15 +35,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 0.4, B: 2, C: 4.6, D: 1.2 },
     q15: { A: 4.5, B: 0.8, C: 3, D: 0.6, E: 0.8 },
     q16: { A: 1.2, B: 2.6, C: 0.8, D: 0.8, E: 2.6, F: 0.5, G: 2.8, H: 0.3 },
-    q06Range: [3, 5],
     q06First: ['basis', 'process', 'limitations'],
     q13Range: [2, 4],
     q13First: ['D', 'B', 'A'],
     trustPatterns: [
-      ['T4', 'T4', 'T5', 'T5', 'T3', 'T4'],
-      ['T3', 'T4', 'T4', 'T5', 'T3', 'T4'],
-      ['T4', 'T5', 'T5', 'T5', 'T4', 'T4'],
-      ['T6', 'T4', 'T4', 'T4', 'T3', 'T4'],
+      ['T4', 'T5', 'T3', 'T4'],
+      ['T3', 'T5', 'T3', 'T4'],
+      ['T4', 'T5', 'T4', 'T4'],
+      ['T6', 'T4', 'T3', 'T4'],
     ],
     letterChance: 0.8,
     letters: [
@@ -63,15 +61,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 1.8, B: 4.6, C: 1.2, D: 2.6 },
     q15: { A: 3.6, B: 3.4, C: 0.4, D: 1.6, E: 1.6 },
     q16: { A: 3.4, B: 2.2, C: 2.2, D: 1.8, E: 1.0, F: 1.4, G: 0.6, H: 0.3 },
-    q06Range: [3, 5],
     q06First: ['limitations', 'validation', 'human_review'],
     q13Range: [2, 4],
     q13First: ['A', 'C', 'B'],
     trustPatterns: [
-      ['T3', 'T3', 'T4', 'T3', 'T2', 'T3'],
-      ['T3', 'T4', 'T4', 'T4', 'T3', 'T3'],
-      ['T2', 'T3', 'T3', 'T4', 'T3', 'T3'],
-      ['T3', 'T3', 'T4', 'T4', 'T2', 'T3'],
+      ['T3', 'T3', 'T2', 'T3'],
+      ['T3', 'T4', 'T3', 'T3'],
+      ['T2', 'T4', 'T3', 'T3'],
+      ['T3', 'T4', 'T2', 'T3'],
     ],
     letterChance: 0.6,
     letters: [
@@ -90,15 +87,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 3.2, B: 2.4, C: 0.6, D: 3.4 },
     q15: { A: 1.6, B: 4.6, C: 0.2, D: 3, E: 1.2 },
     q16: { A: 2.2, B: 1.4, C: 3.6, D: 2.2, E: 1.0, F: 2.4, G: 0.6, H: 0.3 },
-    q06Range: [2, 4],
     q06First: ['human_review', 'validation', 'limitations'],
     q13Range: [2, 4],
     q13First: ['C', 'A', 'D'],
     trustPatterns: [
-      ['T3', 'T3', 'T3', 'T3', 'T1', 'T2'],
-      ['T2', 'T3', 'T3', 'T3', 'T2', 'T2'],
-      ['T4', 'T4', 'T4', 'T3', 'T2', 'T2'],
-      ['T3', 'T3', 'T2', 'T3', 'T1', 'T2'],
+      ['T3', 'T3', 'T1', 'T2'],
+      ['T2', 'T3', 'T2', 'T2'],
+      ['T4', 'T3', 'T2', 'T2'],
+      ['T3', 'T3', 'T1', 'T2'],
     ],
     letterChance: 0.55,
     letters: [
@@ -117,15 +113,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 0.4, B: 1.2, C: 6, D: 0.9 },
     q15: { A: 3, B: 0.4, C: 4.8, D: 0.3, E: 0.8 },
     q16: { A: 1.0, B: 2.4, C: 0.6, D: 0.8, E: 3, F: 0.5, G: 3, H: 0.3 },
-    q06Range: [3, 5],
     q06First: ['basis', 'process', 'validation'],
     q13Range: [2, 4],
     q13First: ['B', 'D', 'A'],
     trustPatterns: [
-      ['T4', 'T5', 'T5', 'T5', 'T4', 'T4'],
-      ['T5', 'T5', 'T5', 'T5', 'T4', 'T5'],
-      ['T4', 'T4', 'T5', 'T5', 'T3', 'T4'],
-      ['T3', 'T4', 'T5', 'T5', 'T4', 'T5'],
+      ['T4', 'T5', 'T4', 'T4'],
+      ['T5', 'T5', 'T4', 'T5'],
+      ['T4', 'T5', 'T3', 'T4'],
+      ['T3', 'T5', 'T4', 'T5'],
     ],
     letterChance: 0.85,
     letters: [
@@ -144,15 +139,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 1.4, B: 2.4, C: 2, D: 2.4 },
     q15: { A: 2.6, B: 1.6, C: 1.4, D: 1.2, E: 2.8 },
     q16: { A: 2.4, B: 2.2, C: 1.8, D: 2, E: 1.6, F: 1.2, G: 1.2, H: 0.6 },
-    q06Range: [1, 4],
     q06First: ['limitations', 'basis', 'human_review', 'validation'],
     q13Range: [1, 3],
     q13First: ['A', 'C', 'D', 'B'],
     trustPatterns: [
-      ['T6', 'T3', 'T3', 'T4', 'T3', 'T3'],
-      ['T3', 'T3', 'T3', 'T3', 'T2', 'T3'],
-      ['T4', 'T4', 'T4', 'T4', 'T3', 'T3'],
-      ['T3', 'T6', 'T4', 'T4', 'T3', 'T4'],
+      ['T6', 'T4', 'T3', 'T3'],
+      ['T3', 'T3', 'T2', 'T3'],
+      ['T4', 'T4', 'T3', 'T3'],
+      ['T3', 'T4', 'T3', 'T4'],
     ],
     letterChance: 0.35,
     letters: ['希望未来的我保持诚实和好奇，遇到不懂的地方先查清楚再下结论。'],
@@ -168,15 +162,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 1.2, B: 2.8, C: 2.2, D: 2 },
     q15: { A: 4, B: 1.8, C: 2, D: 1.4, E: 1.2 },
     q16: { A: 2.2, B: 2.4, C: 1.6, D: 2, E: 2, F: 1, G: 1.4, H: 0.4 },
-    q06Range: [2, 4],
     q06First: ['process', 'basis', 'limitations'],
     q13Range: [1, 3],
     q13First: ['B', 'D', 'A'],
     trustPatterns: [
-      ['T3', 'T4', 'T4', 'T4', 'T3', 'T4'],
-      ['T4', 'T4', 'T4', 'T5', 'T3', 'T4'],
-      ['T3', 'T3', 'T4', 'T4', 'T2', 'T3'],
-      ['T2', 'T3', 'T4', 'T4', 'T3', 'T4'],
+      ['T3', 'T4', 'T3', 'T4'],
+      ['T4', 'T5', 'T3', 'T4'],
+      ['T3', 'T4', 'T2', 'T3'],
+      ['T2', 'T4', 'T3', 'T4'],
     ],
     letterChance: 0.4,
     letters: ['希望未来的我是一个务实的伙伴：把时间用在真正能帮助研究的地方，也要把过程记录清楚。'],
@@ -192,15 +185,14 @@ const PERSONAS: Persona[] = [
     q07: { A: 1, B: 2.6, C: 2.6, D: 1.8 },
     q15: { A: 2.6, B: 1.4, C: 2.2, D: 0.8, E: 2.2 },
     q16: { A: 2, B: 2.8, C: 1.2, D: 1.8, E: 2.4, F: 1, G: 1.6, H: 0.8 },
-    q06Range: [2, 5],
     q06First: ['limitations', 'process', 'basis', 'validation'],
     q13Range: [2, 4],
     q13First: ['C', 'A', 'B', 'D'],
     trustPatterns: [
-      ['T6', 'T6', 'T4', 'T4', 'T3', 'T4'],
-      ['T4', 'T4', 'T4', 'T4', 'T3', 'T4'],
-      ['T3', 'T4', 'T5', 'T5', 'T4', 'T4'],
-      ['T2', 'T3', 'T4', 'T4', 'T3', 'T4'],
+      ['T6', 'T4', 'T3', 'T4'],
+      ['T4', 'T4', 'T3', 'T4'],
+      ['T3', 'T5', 'T4', 'T4'],
+      ['T2', 'T4', 'T3', 'T4'],
     ],
     letterChance: 0.5,
     letters: ['希望未来的我永远保持提问的能力，也提醒自己：信息不足时，承认无法判断也是一种诚实。'],
@@ -289,7 +281,21 @@ function pickExplorationOrder(
   return rest.slice(0, Math.max(1, count));
 }
 
-const TRUST_PATTERN_ORDER: QuestionId[] = ['Q08', 'Q09', 'Q10', 'Q11', 'Q12', 'Q14'];
+function pickPriorityPair(rng: () => number, allIds: string[], preferred: string[]): string[] {
+  const pool = preferred.filter((id) => allIds.includes(id));
+  const first =
+    pool.length > 0 && rng() < 0.85
+      ? pool[Math.floor(rng() * pool.length)]
+      : allIds[Math.floor(rng() * allIds.length)];
+  const rest = pool.filter((id) => id !== first);
+  const usePool = rest.length > 0 && rng() < 0.55;
+  const second = usePool
+    ? rest[Math.floor(rng() * rest.length)]
+    : allIds.filter((id) => id !== first)[Math.floor(rng() * (allIds.length - 1))];
+  return [first, second];
+}
+
+const TRUST_PATTERN_ORDER: QuestionId[] = ['Q08', 'Q11', 'Q12', 'Q14'];
 
 function buildPayload(
   persona: Persona,
@@ -310,18 +316,15 @@ function buildPayload(
       return { optionIds: [pickWeighted(rng, persona.q05)] };
     case 'Q06':
       return {
-        optionIds: pickExplorationOrder(
+        optionIds: pickPriorityPair(
           rng,
           REPORT_INFO_ITEMS.map((i) => i.id),
-          persona.q06Range,
           persona.q06First,
         ),
       };
     case 'Q07':
       return { optionIds: [pickWeighted(rng, persona.q07)] };
     case 'Q08':
-    case 'Q09':
-    case 'Q10':
     case 'Q11':
     case 'Q12':
     case 'Q14': {

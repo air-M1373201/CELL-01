@@ -26,18 +26,23 @@ import {
 import { CHAPTERS, CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { DIRECTION_OPTION_MAP, DIRECTION_ORDER, DIRECTIONS } from '../data/directions';
 import { KNOWLEDGE_CARDS } from '../data/knowledge';
+import { getStoryContext } from '../game/branching';
+import { makeSession } from './helpers';
 
-describe('正式调研题目（17 题）', () => {
+describe('正式调研题目（15 题）', () => {
   it('题目数量、编号与顺序完整', () => {
-    expect(QUESTIONS).toHaveLength(17);
-    expect(TOTAL_QUESTIONS).toBe(17);
+    expect(QUESTIONS).toHaveLength(15);
+    expect(TOTAL_QUESTIONS).toBe(15);
     const ids = QUESTIONS.map((q) => q.id);
     expect(ids).toEqual([
-      'Q01', 'Q02', 'Q03', 'Q04', 'Q05', 'Q06', 'Q07', 'Q08', 'Q09',
-      'Q10', 'Q11', 'Q12', 'Q13', 'Q14', 'Q15', 'Q16', 'Q17',
+      'Q01', 'Q02', 'Q03', 'Q04', 'Q05', 'Q06', 'Q07', 'Q08',
+      'Q11', 'Q12', 'Q13', 'Q14', 'Q15', 'Q16', 'Q17',
     ]);
-    QUESTIONS.forEach((q, idx) => {
-      expect(q.number).toBe(idx + 1);
+    expect(ids).not.toContain('Q09');
+    expect(ids).not.toContain('Q10');
+    QUESTIONS.forEach((q) => {
+      // 保留原始题号，Q09/Q10 移除后其余题目不重新编号
+      expect(q.number).toBe(Number(q.id.slice(1)));
       expect(q.prompt.trim().length).toBeGreaterThan(0);
       expect(q.title.trim().length).toBeGreaterThan(0);
       expect(q.researchPurpose.trim().length).toBeGreaterThan(0);
@@ -67,10 +72,19 @@ describe('正式调研题目（17 题）', () => {
     expect(QUESTIONS.find((q) => q.id === 'Q17')!.options).toHaveLength(0);
   });
 
-  it('信任量表包含 6 个选项与 6 个阶段，T1–T5 计分 0–4、T6 不计分', () => {
+  it('Q06 为五选二的信息优先级题目', () => {
+    const q06 = getQuestion('Q06');
+    expect(q06.kind).toBe('priority-pair');
+    expect(q06.prompt).toContain('两项');
+    expect(q06.options.map((o) => o.id)).toEqual(['basis', 'process', 'limitations', 'human_review', 'validation']);
+    expect(q06.options[0].label).toBe('你是根据什么得出这个结果的？');
+  });
+
+  it('信任量表包含 6 个选项与 4 个阶段，T1–T5 计分 0–4、T6 不计分', () => {
     expect(TRUST_OPTIONS.map((t) => t.id)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
     expect(TRUST_OPTIONS.map((t) => t.score)).toEqual([0, 1, 2, 3, 4, null]);
-    expect(TRUST_STAGES.map((s) => s.questionId)).toEqual(['Q08', 'Q09', 'Q10', 'Q11', 'Q12', 'Q14']);
+    expect(TRUST_STAGES.map((s) => s.questionId)).toEqual(['Q08', 'Q11', 'Q12', 'Q14']);
+    expect(TRUST_STAGES.map((s) => s.label)).toEqual(['初始信任', '信任建立', '信任受损', '信任修复']);
     for (const stage of TRUST_STAGES) {
       const q = getQuestion(stage.questionId);
       expect(q.kind).toBe('trust');
@@ -89,7 +103,7 @@ describe('正式调研题目（17 题）', () => {
     expect(getOptionLabel('Q15', 'E')).toContain('专业人员');
   });
 
-  it('17 题覆盖三大调研维度', () => {
+  it('15 题覆盖三大调研维度', () => {
     const primary = QUESTIONS.map((q) => q.dimension);
     expect(primary.filter((d) => d === 'expectation').length).toBeGreaterThan(0);
     expect(primary.filter((d) => d === 'concern').length).toBeGreaterThan(0);
@@ -123,7 +137,7 @@ describe('剧情结构', () => {
     expect(getNextNodeId(getStoryNode('ch6_fb17')!)).toBe(COMPLETE_NODE_ID);
   });
 
-  it('每个互动节点对应一道正式调研题，且 17 题顺序与题号一致', () => {
+  it('每个互动节点对应一道正式调研题，且 15 题顺序与题号一致', () => {
     const questionNodes = STORY_NODES.filter((n) => n.questionId);
     expect(questionNodes.map((n) => n.questionId)).toEqual(QUESTIONS.map((q) => q.id));
     for (const q of QUESTIONS) {
@@ -138,7 +152,7 @@ describe('剧情结构', () => {
 
   it('反馈节点不承载题目，且包含结尾节点', () => {
     const feedbackNodes = STORY_NODES.filter((n) => n.kind === 'feedback');
-    expect(feedbackNodes.length).toBeGreaterThanOrEqual(17);
+    expect(feedbackNodes.length).toBeGreaterThanOrEqual(15);
     feedbackNodes.forEach((n) => {
       expect(n.questionId).toBeUndefined();
       expect(typeof n.next).toBe('string');
@@ -192,18 +206,33 @@ describe('方向、章节与知识卡数据', () => {
     expect(DIRECTION_OPTION_MAP.D).toBe('basic');
   });
 
-  it('章节定义与 6 张科普知识卡完整', () => {
+  it('章节定义与 7 张科普知识卡完整', () => {
     expect(CHAPTERS.map((c) => c.id)).toEqual(['prologue', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ending']);
     CHAPTERS.forEach((c) => {
       expect(c.title.trim().length).toBeGreaterThan(0);
       expect(c.objective.trim().length).toBeGreaterThan(0);
     });
-    expect(KNOWLEDGE_CARDS).toHaveLength(6);
+    expect(KNOWLEDGE_CARDS).toHaveLength(7);
+    expect(KNOWLEDGE_CARDS.map((card) => card.code)).toEqual(['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07']);
+    const ctx = getStoryContext(makeSession());
+    const autoNodes: string[] = [];
     KNOWLEDGE_CARDS.forEach((card) => {
       expect(card.title.length).toBeGreaterThan(0);
       expect(card.tagline.length).toBeGreaterThan(0);
       expect(card.summary.length).toBeGreaterThan(0);
       expect(card.points.length).toBeGreaterThan(0);
+      if (card.id === 'k04') {
+        expect(card.triggerNodeId).toBeNull();
+      } else {
+        expect(card.triggerNodeId).toBeTruthy();
+        expect(card.triggerLine).toBeTruthy();
+        const node = STORY_NODE_MAP[card.triggerNodeId!];
+        expect(node).toBeTruthy();
+        const lines = node!.dialogue(ctx);
+        expect(lines.some((l) => l.text.includes(card.triggerLine!))).toBe(true);
+        autoNodes.push(card.triggerNodeId!);
+      }
     });
+    expect(new Set(autoNodes).size).toBe(autoNodes.length);
   });
 });

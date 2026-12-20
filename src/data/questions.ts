@@ -37,25 +37,65 @@ export const TRUST_OPTIONS: { id: TrustOptionId; label: string; score: number | 
 
 export const TRUST_STAGES: {
   key: string;
-  questionId: 'Q08' | 'Q09' | 'Q10' | 'Q11' | 'Q12' | 'Q14';
+  questionId: 'Q08' | 'Q11' | 'Q12' | 'Q14';
   label: string;
   shortLabel: string;
   context: string;
 }[] = [
-  { key: 'initial', questionId: 'Q08', label: '初始预测', shortLabel: '初始', context: '初步预测结果，尚未独立验证' },
-  { key: 'explained', questionId: 'Q09', label: '解释与局限', shortLabel: '解释', context: '补充预测依据、分析逻辑与模型局限' },
-  { key: 'reviewed', questionId: 'Q10', label: '专业人员审核', shortLabel: '审核', context: '研究员暂未发现明显问题，但不等同于真实实验验证' },
-  { key: 'validated', questionId: 'Q11', label: '独立验证', shortLabel: '验证', context: '初步独立验证与预测基本一致，仍需进一步研究' },
-  { key: 'deviation', questionId: 'Q12', label: '预测偏差', shortLabel: '偏差', context: '新证据与部分预测不一致，CELL-01 主动报告并暂停相关新结论' },
-  { key: 'corrected', questionId: 'Q14', label: '修正报告', shortLabel: '修正', context: '撤回受影响结论，说明已发现问题与剩余不确定性' },
+  { key: 'initial', questionId: 'Q08', label: '初始信任', shortLabel: '初始信任', context: '初步预测结果，尚未独立验证' },
+  { key: 'validated', questionId: 'Q11', label: '信任建立', shortLabel: '信任建立', context: '独立实验初步支持预测，仍需进一步研究' },
+  { key: 'deviation', questionId: 'Q12', label: '信任受损', shortLabel: '信任受损', context: '新证据与部分预测不一致，CELL-01 主动报告并暂停相关新结论' },
+  { key: 'corrected', questionId: 'Q14', label: '信任修复', shortLabel: '信任修复', context: '撤回受影响结论，提交修正报告并说明剩余不确定性' },
 ];
 
-export const REPORT_INFO_ITEMS: { id: string; label: string; icon: string; summary: string }[] = [
-  { id: 'basis', label: '预测依据', icon: 'database', summary: '模型做出预测时所依据的数据与规则。' },
-  { id: 'process', label: '分析过程', icon: 'workflow', summary: '从数据到结论所经过的分析步骤。' },
-  { id: 'limitations', label: '模型局限', icon: 'triangle-alert', summary: '虚拟细胞模型无法覆盖或简化处理的部分。' },
-  { id: 'human_review', label: '人工审核情况', icon: 'user-check', summary: '专业研究人员对报告的审核状态。' },
-  { id: 'validation', label: '独立验证状态', icon: 'flask-conical', summary: '独立于 AI 预测的验证工作进展。' },
+export const REPORT_INFO_ITEMS: {
+  id: string;
+  code: string;
+  shortTitle: string;
+  question: string;
+  answer: string;
+  icon: string;
+}[] = [
+  {
+    id: 'basis',
+    code: 'Q1',
+    shortTitle: '预测依据',
+    question: '你是根据什么得出这个结果的？',
+    answer: '本次预测参考了已有研究数据和相关细胞状态信息。部分结论来自模型对已有数据规律的推断，而非直接观察。',
+    icon: 'database',
+  },
+  {
+    id: 'process',
+    code: 'Q2',
+    shortTitle: '分析过程',
+    question: '你是怎么一步步得出这个结论的？',
+    answer: '模型可以提供部分分析依据，但目前还无法完整解释其内部所有计算过程。',
+    icon: 'workflow',
+  },
+  {
+    id: 'limitations',
+    code: 'Q3',
+    shortTitle: '出错可能',
+    question: '你的预测有没有可能出错？',
+    answer: '有可能。数据覆盖范围、模型假设和真实细胞的复杂性都可能影响预测结果。',
+    icon: 'triangle-alert',
+  },
+  {
+    id: 'human_review',
+    code: 'Q4',
+    shortTitle: '人工审核情况',
+    question: '有没有专业科研人员检查过你的结果？',
+    answer: '目前这份报告尚未完成专业人员的独立审核。',
+    icon: 'user-check',
+  },
+  {
+    id: 'validation',
+    code: 'Q5',
+    shortTitle: '独立验证状态',
+    question: '这个结果在真实实验中得到证实了吗？',
+    answer: '目前该结果仍属于计算预测，尚未获得独立实验的证实。',
+    icon: 'flask-conical',
+  },
 ];
 
 export const INVESTIGATION_FILES: { id: string; label: string; shortTitle: string; icon: string }[] = [
@@ -250,12 +290,13 @@ export const QUESTIONS: QuestionDef[] = [
     chapterId: 'ch3',
     chapterNumber: 3,
     title: '打开研究报告',
-    kind: 'explore-report',
+    kind: 'priority-pair',
     dimension: 'trust',
     secondaryDimensions: ['concern'],
-    prompt: '你可以自由查阅以下信息，也可以直接进入下一环节。',
-    options: REPORT_INFO_ITEMS.map((i) => option(i.id, i.label, { title: i.label, description: i.summary, icon: i.icon })),
-    researchPurpose: '了解公众在评估AI科研结果时主动关注的信息类型，为系统解释机制与信息展示方式提供参考。',
+    prompt: '如果只能优先了解两项信息，你最希望了解什么？请选择你最关注的两项。',
+    options: REPORT_INFO_ITEMS.map((i) => option(i.id, i.question, { title: i.shortTitle, icon: i.icon })),
+    researchPurpose:
+      '了解公众在评估AI科研结果时最优先关注的信息类型。该选择仅表示信息需求的优先级，不解释为信任或风险认知的绝对水平。',
   },
   {
     id: 'Q07',
@@ -276,10 +317,8 @@ export const QUESTIONS: QuestionDef[] = [
   },
   ...(
     [
-      ['Q08', 8, '初始预测', '请标记你此刻对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索信息透明度、专业人员审核及独立验证与公众信任之间的关系。'],
-      ['Q09', 9, '解释与局限', '请重新标记你对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索信息透明度、专业人员审核及独立验证与公众信任之间的关系。'],
-      ['Q10', 10, '专业人员审核', '请重新标记你对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索信息透明度、专业人员审核及独立验证与公众信任之间的关系。'],
-      ['Q11', 11, '独立验证', '请重新标记你对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索信息透明度、专业人员审核及独立验证与公众信任之间的关系。'],
+      ['Q08', 8, '初始预测', '请标记你此刻对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索独立验证、预测偏差与修正机制同公众信任之间的关系。'],
+      ['Q11', 11, '独立验证', '请重新标记你对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索独立验证、预测偏差与修正机制同公众信任之间的关系。'],
     ] as const
   ).map(([id, number, title, prompt, researchPurpose]) => ({
     id,

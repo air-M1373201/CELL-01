@@ -21,8 +21,6 @@ export type QuestionId =
   | 'Q06'
   | 'Q07'
   | 'Q08'
-  | 'Q09'
-  | 'Q10'
   | 'Q11'
   | 'Q12'
   | 'Q13'
@@ -35,13 +33,7 @@ export type CellState = 'idle' | 'talking' | 'thinking' | 'analyzing' | 'alert' 
 
 export type Speaker = 'cell' | 'researcher' | 'system';
 
-export type KnowledgeId =
-  | 'virtual_cell'
-  | 'ai_agent'
-  | 'black_box'
-  | 'prediction_error'
-  | 'human_verification'
-  | 'autonomous_iteration';
+export type KnowledgeId = 'k01' | 'k02' | 'k03' | 'k04' | 'k05' | 'k06' | 'k07';
 
 export type PermissionKey = 'routine' | 'hypothesis' | 'plan';
 
@@ -76,7 +68,7 @@ export type StoryVisual =
 export type QuestionKind =
   | 'single'
   | 'allocation'
-  | 'explore-report'
+  | 'priority-pair'
   | 'trust'
   | 'archive-priority'
   | 'permissions-reauth'
@@ -173,6 +165,7 @@ export interface GameSession {
   nodeEnteredAt: number;
   answers: Partial<Record<QuestionId, AnswerRecord>>;
   branch: BranchState;
+  cardsSeen?: KnowledgeId[];
   followUp?: FollowUpRecord;
 }
 
@@ -193,6 +186,7 @@ export interface ScenePreview {
   organelle?: OrganelleId | null;
   chartMode?: PredictionChartMode;
   trustDraft?: TrustOptionId | null;
+  q06Selected?: string[];
   viewedCount?: number;
   viewedItems?: string[];
   publishState?: string | null;
@@ -267,6 +261,12 @@ export interface DirectionContent {
   displayTitle: string;
 }
 
+export interface ArchivePoint {
+  key: string;
+  label: string;
+  value: string;
+}
+
 export interface ArchiveProfile {
   participantId: string;
   sessionId: string;
@@ -279,23 +279,31 @@ export interface ArchiveProfile {
   finalPermissions: PermissionSet | null;
   finalPermissionSummary: string;
   permissionChanged: boolean;
+  reauthChoiceLabel: string;
   upgradeAllocation: { id: string; label: string; points: number }[];
   topUpgradeLabels: string[];
   inspectedOrder: { id: string; label: string }[];
+  reportFocus: { id: string; code: string; shortTitle: string; question: string }[];
+  reportPresentationOrder: string[];
   safeguardLabels: string[];
-  trustPoints: { stageKey: string; label: string; optionId: TrustOptionId | null; score: number | null; trustLabel: string }[];
+  trustPoints: {
+    stageKey: string;
+    label: string;
+    shortLabel: string;
+    optionId: TrustOptionId | null;
+    score: number | null;
+    trustLabel: string;
+  }[];
+  trustChanged: boolean;
   firstInvestigationFocus: string;
   investigationOrder: string[];
   incidentChoiceLabel: string;
   publishChoiceLabel: string;
+  expectationPoints: ArchivePoint[];
+  permissionPoints: ArchivePoint[];
+  concernPoints: ArchivePoint[];
   letterText: string;
   letterSkipped: boolean;
-  styleTag: {
-    id: string;
-    label: string;
-    description: string;
-    icon: string;
-  };
   closingMessage: string;
   completionStatus: 'completed';
   answeredCount: number;

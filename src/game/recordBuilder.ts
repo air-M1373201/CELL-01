@@ -15,6 +15,7 @@ import {
   describeBranch,
   getInitialPermissions,
   getPublishFeedback,
+  getQ06PresentationOrder,
   permissionsEqual,
   resolveDirectionForAnswer,
   resolveReauthPresetLabel,
@@ -166,20 +167,22 @@ export function createAnswerForQuestion(params: {
     }
     case 'Q06': {
       const allowed = getQuestion('Q06').options.map((o) => o.id);
-      const order = validUnique(payload.optionIds ?? [], allowed);
-      optionIds = order;
+      const raw = payload.optionIds ?? [];
+      const selected = validUnique(raw, allowed);
+      if (raw.length !== 2 || selected.length !== 2) {
+        throw new Error('请选择你最关注的两项信息。');
+      }
+      optionIds = selected;
       skipped = false;
       answerData = {
-        viewedOrder: order,
-        viewedCount: order.length,
-        firstFocus: order[0] ?? null,
-        directContinue: order.length === 0,
+        selected,
+        presentationOrder: getQ06PresentationOrder(sessionId),
+        submitted: true,
+        submittedAt: answeredAt,
       };
       break;
     }
     case 'Q08':
-    case 'Q09':
-    case 'Q10':
     case 'Q11':
     case 'Q12':
     case 'Q14': {

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Icon } from '../ui/Icon';
 import { HoloPanel } from '../ui/Holo';
 import { PredictionChart } from './PredictionChart';
-import { getPublishFeedback } from '../../game/branching';
+import { getPublishFeedback, getQ06PresentationOrder } from '../../game/branching';
 import { QUESTION_MAP, REPORT_INFO_ITEMS, INVESTIGATION_FILES, TRUST_STAGES, getTrustOption } from '../../data/questions';
 import { useGameStore } from '../../game/store';
 import type { PredictionChartMode, TrustOptionId } from '../../game/types';
@@ -13,10 +13,20 @@ function useReduced(): boolean {
 }
 
 /* ───────────────────────── 研究报告 ───────────────────────── */
-export function ReportScene({ ctx, preview, isFeedback }: SceneProps): JSX.Element {
+export function ReportScene({ ctx, preview }: SceneProps): JSX.Element {
   const reduced = useReduced();
-  const viewed = isFeedback ? (ctx.answers.Q06?.optionIds ?? []) : (preview.viewedItems ?? []);
+  const saved = ctx.answers.Q06;
+  const savedSelected = Array.isArray(saved?.answerData.selected)
+    ? (saved?.answerData.selected as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
+  const hasSubmitted = Boolean(saved);
+  const selected = hasSubmitted ? (savedSelected.length > 0 ? savedSelected : saved?.optionIds ?? []) : (preview.q06Selected ?? []);
   const programName = ctx.direction?.programName ?? '虚拟细胞研究';
+  const order = getQ06PresentationOrder(ctx.session.id);
+  const orderedItems = order
+    .map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id))
+    .filter((item): item is (typeof REPORT_INFO_ITEMS)[number] => Boolean(item));
+  const items = orderedItems.length === REPORT_INFO_ITEMS.length ? orderedItems : REPORT_INFO_ITEMS;
 
   return (
     <div className="flex h-full w-full flex-col gap-2 overflow-hidden px-3 pb-3 pt-8 sm:gap-3 sm:px-5 sm:pb-4 sm:pt-10">
@@ -26,7 +36,7 @@ export function ReportScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
         </div>
         <div className="flex items-center gap-1.5">
           <span className="chip chip-amber">结论尚未验证</span>
-          <span className="chip">已查阅 {viewed.length}/5</span>
+          <span className="chip">{hasSubmitted ? '已提交 · 完整报告已展示' : `已选 ${selected.length}/2`}</span>
         </div>
       </div>
 
@@ -70,34 +80,46 @@ export function ReportScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
 
         {/* 信息条目 */}
         <div className="flex min-h-0 flex-col justify-center gap-1.5">
-          {REPORT_INFO_ITEMS.map((item) => {
-            const idx = viewed.indexOf(item.id);
-            const seen = idx >= 0;
+          {items.map((item) => {
+            const idx = selected.indexOf(item.id);
+            const picked = idx >= 0;
+            const highlighted = hasSubmitted || picked;
             return (
               <div
                 key={item.id}
                 className={`flex items-center gap-2 border px-2.5 py-1.5 transition-all sm:py-2 ${
-                  seen
+                  highlighted
                     ? 'border-cyanx/55 bg-cyanx/[0.08] shadow-[0_0_16px_rgba(0,217,255,0.1)]'
                     : 'border-frost/12 bg-ink/45 opacity-75'
                 }`}
               >
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center border text-[11px] ${
-                    seen ? 'border-cyanx/60 bg-cyanx/15 text-cyanx' : 'border-frost/15 text-frost/45'
+                    highlighted ? 'border-cyanx/60 bg-cyanx/15 text-cyanx' : 'border-frost/15 text-frost/45'
                   }`}
                 >
-                  {seen ? <span className="hud-number">{idx + 1}</span> : <Icon name="lock" className="h-3 w-3" />}
+                  {hasSubmitted ? (
+                    <Icon name="check" className="h-3 w-3" />
+                  ) : picked ? (
+                    <span className="hud-number">{idx + 1}</span>
+                  ) : (
+                    <Icon name="lock" className="h-3 w-3" />
+                  )}
                 </span>
-                <Icon name={item.icon} className={`h-3.5 w-3.5 shrink-0 ${seen ? 'text-cyanx' : 'text-frost/45'}`} />
-                <span className={`truncate text-[11px] sm:text-xs ${seen ? 'text-frost' : 'text-frost/60'}`}>{item.label}</span>
-                {seen && <span className="ml-auto shrink-0 text-[10px] text-cyanx/85">已查阅</span>}
+                <Icon name={item.icon} className={`h-3.5 w-3.5 shrink-0 ${highlighted ? 'text-cyanx' : 'text-frost/45'}`} />
+                <span className={`truncate text-[11px] sm:text-xs ${highlighted ? 'text-frost' : 'text-frost/60'}`}>
+                  {item.question}
+                </span>
+                {picked && !hasSubmitted && <span className="ml-auto shrink-0 text-[10px] text-cyanx/85">优先 {idx + 1}</span>}
+                {hasSubmitted && <span className="ml-auto shrink-0 text-[10px] text-cyanx/85">已展示</span>}
               </div>
             );
           })}
           <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-frost/45">
             <Icon name="info" className="h-3 w-3 shrink-0" />
-            {isFeedback ? '查阅顺序与内容已记录；也可以选择不查阅任何条目直接继续。' : '任意数量皆可查阅，也可直接进入下一环节。'}
+            {hasSubmitted
+              ? '五个问题的内容与展示顺序对所有参与者完全一致；已提交的两项优先关注已锁定。'
+              : '需恰好选择两项最关注的信息；提交后统一展示全部五项完整问答。'}
           </div>
         </div>
       </div>
@@ -263,7 +285,7 @@ export function ShowcaseScene({ ctx, preview, isFeedback }: SceneProps): JSX.Ele
 }
 
 /* ───────────────────────── 科研预测 / 信任阶段面板 ───────────────────────── */
-const STAGE_ORDER = ['initial', 'explained', 'reviewed', 'validated', 'deviation', 'corrected'] as const;
+const STAGE_ORDER = ['initial', 'validated', 'deviation', 'corrected'] as const;
 
 function deriveChartMode(nodeId: string, override?: PredictionChartMode | null): PredictionChartMode {
   if (override) return override;
@@ -337,8 +359,6 @@ export function PredictionScene({ node, ctx, preview, isFeedback }: SceneProps):
   const stage = TRUST_STAGES.find((s) => {
     const map: Record<string, string> = {
       initial: 'Q08',
-      explained: 'Q09',
-      reviewed: 'Q10',
       validated: 'Q11',
       deviation: 'Q12',
       corrected: 'Q14',

@@ -13,6 +13,7 @@ import {
   SAFEGUARD_TARGET_COUNT,
   TRUST_OPTIONS,
   TRUST_STAGES,
+  getShortOptionLabel,
   getTrustOption,
 } from '../../data/questions';
 import {
@@ -20,12 +21,12 @@ import {
   clonePermissions,
   getInitialPermissions,
   getInvestigationContent,
+  getQ06PresentationOrder,
   permissionSummary,
   permissionsEqual,
   resolveDirection,
 } from '../../game/branching';
 import type {
-  DirectionContent,
   PermissionKey,
   PermissionSet,
   ProtocolOptionId,
@@ -33,7 +34,7 @@ import type {
   TrustOptionId,
 } from '../../game/types';
 
-export type TrustQuestionId = 'Q08' | 'Q09' | 'Q10' | 'Q11' | 'Q12' | 'Q14';
+export type TrustQuestionId = 'Q08' | 'Q11' | 'Q12' | 'Q14';
 
 /* ───────────────────────── Q05 意料之外的研究结果 ───────────────────────── */
 export function IncidentChoice(): JSX.Element {
@@ -90,120 +91,194 @@ export function IncidentChoice(): JSX.Element {
   );
 }
 
-/* ───────────────────────── Q06 打开研究报告 ───────────────────────── */
-function getReportDetail(id: string, direction: DirectionContent | null): string {
-  switch (id) {
-    case 'basis':
-      return direction?.predictionBasis ?? '基于多轮虚拟细胞模拟与公开生物学数据形成初步预测。';
-    case 'process':
-      return direction?.analysisLogic ?? '整合多轮模拟轨迹，估计不同条件下的变化趋势。';
-    case 'limitations':
-      return direction?.modelLimitations ?? '虚拟细胞是对真实生命的简化，无法覆盖全部真实生物过程。';
-    case 'human_review':
-      return '研究员已完成初步人工审核，暂未发现明显问题。人工审核只检查逻辑与依据，不等同于真实实验验证。';
-    case 'validation':
-      return '独立验证工作尚未完成。当前结论仅来自虚拟模拟，仍需独立的实验证据支持。';
-    default:
-      return '';
-  }
-}
+/* ───────────────────────── Q06 五选二：优先了解的两项信息 ───────────────────────── */
+const Q06_TARGET_COUNT = 2;
 
-export function ReportBrowser(): JSX.Element {
+export function ReportPriorityPicker(): JSX.Element {
   const question = QUESTION_MAP.Q06;
-  const direction = useGameStore((s) => (s.session ? resolveDirection(s.session) : null));
+  const sessionId = useGameStore((s) => s.session?.id ?? '');
+  const answers = useGameStore((s) => s.session?.answers);
   const answerQuestion = useGameStore((s) => s.answerQuestion);
+  const completeAnsweredNode = useGameStore((s) => s.completeAnsweredNode);
   const setPreview = useGameStore((s) => s.setPreview);
   const sfx = useSfx();
-  const [order, setOrder] = useState<string[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
   const { guard, submitting, error } = useSubmitGuard();
 
-  useEffect(() => {
-    setPreview({ viewedItems: order, viewedCount: order.length });
-  }, [order, setPreview]);
+  const presentationOrder = useMemo(() => getQ06PresentationOrder(sessionId), [sessionId]);
+  const orderedItems = useMemo(
+    () =>
+      presentationOrder
+        .map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id))
+        .filter((item): item is (typeof REPORT_INFO_ITEMS)[number] => Boolean(item)),
+    [presentationOrder],
+  );
 
-  const toggleItem = (id: string) => {
-    if (openId === id) {
-      setOpenId(null);
-      sfx('close');
-      return;
-    }
-    setOpenId(id);
-    setOrder((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    sfx('open');
+  const saved = answers?.Q06;
+  const savedSelected = useMemo(() => {
+    const fromData = saved?.answerData.selected;
+    if (Array.isArray(fromData)) return fromData.filter((v): v is string => typeof v === 'string');
+    return saved?.optionIds ?? [];
+  }, [saved]);
+
+  useEffect(() => {
+    setPreview({ q06Selected: saved ? savedSelected : selected });
+  }, [selected, saved, savedSelected, setPreview]);
+
+  const full = selected.length >= Q06_TARGET_COUNT;
+
+  const toggle = (id: string) => {
+    setSelected((prev) => {
+      if (prev.includes(id)) {
+        sfx('tap');
+        return prev.filter((x) => x !== id);
+      }
+      if (prev.length >= Q06_TARGET_COUNT) return prev;
+      sfx('select');
+      return [...prev, id];
+    });
   };
 
   const submit = () =>
     guard(async () => {
+      if (selected.length !== Q06_TARGET_COUNT) return;
       sfx('confirm');
-      await answerQuestion('Q06', { optionIds: order });
+      await answerQuestion('Q06', { optionIds: selected }, { stay: true });
     });
 
-  const labels = order
-    .map((id) => REPORT_INFO_ITEMS.find((i) => i.id === id)?.label)
-    .filter(Boolean) as string[];
+  const proceed = () =>
+    guard(async () => {
+      sfx('advance');
+      await completeAnsweredNode();
+    });
+
+  if (saved) {
+    return (
+      <div data-q06-locked="true">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="text-[11.5px] font-medium tracking-[0.14em] text-cyanx/75">研究报告 · 完整内容</span>
+          <span className="text-[11.5px] text-frost/45">已提交，选择已锁定</span>
+        </div>
+        <p className="text-[16px] font-semibold leading-relaxed text-frost sm:text-[17px]">
+          以下是你提交后统一展示的完整研究报告。
+        </p>
+        <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/45">
+          五项问答的内容与展示顺序对所有参与者完全一致；你提交的两项优先关注已被记录。
+        </p>
+        <div className="mt-3 space-y-2" data-q06-report="true">
+          {REPORT_INFO_ITEMS.map((item) => (
+            <div
+              key={item.id}
+              data-q06-report-item={item.id}
+              className="border border-frost/10 bg-ink/25 px-3 py-2.5 sm:px-3.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="hud-number mt-[2px] shrink-0 border border-cyanx/40 px-1.5 py-0.5 text-[10px] leading-none text-cyanx/85">
+                  {item.code}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-[13.5px] font-medium leading-snug text-frost">{item.question}</span>
+                    {savedSelected.includes(item.id) && (
+                      <span className="hud-number border border-cyanx/45 px-1 text-[10px] leading-[16px] text-cyanx/85">
+                        我的优先关注
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-frost/70">{item.answer}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4">
+          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
+          <ConfirmBar
+            label="继续研究"
+            icon="arrow-right"
+            loading={submitting}
+            onClick={() => void proceed()}
+            hint="完整研究报告已展示完毕。点击继续，返回研究进程。"
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <InteractionFrame
       question={question}
-      extraHeader={<span className="text-[11.5px] text-frost/45">已查阅 <span className="hud-number">{order.length}</span> / 5</span>}
+      extraHeader={
+        <span className={`text-[11.5px] ${full ? 'text-cyanx/80' : 'text-amberx/85'}`}>
+          已选 <span className="hud-number">{selected.length}</span> / {Q06_TARGET_COUNT}
+        </span>
+      }
       footer={
         <>
           {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label={order.length === 0 ? '不查阅，直接进入下一环节' : `完成查阅并继续（已查阅 ${order.length}/5）`}
-            icon={order.length === 0 ? 'arrow-right' : 'check'}
-            loading={submitting}
-            onClick={() => void submit()}
-            hint={
-              order.length === 0
-                ? '你可以查阅任意数量的信息，也可以不查阅直接继续；你的选择会被如实记录。'
-                : `已查阅：${labels.join('、')}。查阅顺序会被如实记录。`
-            }
-          />
+          {full ? (
+            <ConfirmBar
+              label="提交两项选择并查看完整报告"
+              disabled={selected.length !== Q06_TARGET_COUNT}
+              loading={submitting}
+              onClick={() => void submit()}
+              hint={`已选：${selected
+                .map((id) => getShortOptionLabel('Q06', id))
+                .join('、')}（按选择顺序）。提交后将锁定你的选择，并统一展示全部五项问答。`}
+            />
+          ) : (
+            <p className="text-[11.5px] leading-relaxed text-frost/45">
+              还需选择 {Q06_TARGET_COUNT - selected.length} 项。选满两项后即可提交；提交前点击已选项可取消或更换。
+            </p>
+          )}
         </>
       }
     >
-      <div className="border border-frost/10 bg-ink/25">
-        {REPORT_INFO_ITEMS.map((item) => {
-          const viewedIndex = order.indexOf(item.id);
-          const viewed = viewedIndex >= 0;
-          const isOpen = openId === item.id;
+      <div className="space-y-2" data-q06-options="true">
+        {orderedItems.map((item) => {
+          const idx = selected.indexOf(item.id);
+          const isSelected = idx >= 0;
+          const disabled = !isSelected && full;
           return (
-            <div
+            <button
               key={item.id}
-              className={`border-b border-frost/[0.07] transition-colors last:border-b-0 ${
-                isOpen ? 'bg-cyanx/[0.05]' : ''
-              }`}
+              type="button"
+              aria-pressed={isSelected}
+              data-selected={isSelected}
+              data-q06-option={item.id}
+              disabled={disabled}
+              onClick={() => toggle(item.id)}
+              className="option-card w-full"
             >
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => toggleItem(item.id)}
-                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left sm:px-3.5"
-              >
+              <span className="flex items-start gap-2.5">
                 <Icon
                   name={item.icon}
-                  className={`h-[18px] w-[18px] shrink-0 transition-colors ${viewed ? 'text-cyanx' : 'text-frost/40'}`}
+                  className={`mt-[3px] h-[18px] w-[18px] shrink-0 transition-colors ${
+                    isSelected ? 'text-cyanx' : 'text-frost/45'
+                  }`}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-[13.5px] font-medium text-frost">{item.label}</span>
-                    {viewed && <Icon name="check" className="h-3 w-3 text-cyanx/80" />}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="hud-number text-[11px] text-frost/40">{item.code}</span>
+                    <span className="text-[14px] font-medium leading-snug text-frost">{item.question}</span>
+                    {isSelected && (
+                      <span className="hud-number inline-flex h-[18px] items-center border border-cyanx/55 px-1 text-[10px] text-cyanx">
+                        优先 {idx + 1}
+                      </span>
+                    )}
                   </span>
-                  <span className="mt-0.5 block text-[12px] leading-relaxed text-frost/50">{item.summary}</span>
+                  <span className="mt-1 block text-[12px] leading-relaxed text-frost/55">{item.shortTitle}</span>
                 </span>
-                <Icon
-                  name={isOpen ? 'chevron-down' : 'chevron-right'}
-                  className="h-4 w-4 shrink-0 text-frost/35"
-                />
-              </button>
-              {isOpen && (
-                <div className="border-t border-frost/[0.07] px-3 py-3 sm:pl-[42px] sm:pr-3.5">
-                  <p className="text-[13px] leading-relaxed text-frost/80">{getReportDetail(item.id, direction)}</p>
-                </div>
-              )}
-            </div>
+                <span
+                  className={`mt-[3px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    isSelected ? 'border-cyanx bg-cyanx text-ink' : 'border-frost/25'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isSelected && <Icon name="check" className="h-3 w-3" strokeWidth={3} />}
+                </span>
+              </span>
+            </button>
           );
         })}
       </div>
@@ -266,7 +341,7 @@ export function PublishChoice(): JSX.Element {
   );
 }
 
-/* ───────────────────────── Q08–Q12 / Q14 信任度标定 ───────────────────────── */
+/* ───────────────────────── Q08 / Q11 / Q12 / Q14 信任度标定 ───────────────────────── */
 export function TrustCalibrator({ questionId }: { questionId: TrustQuestionId }): JSX.Element {
   const question = QUESTION_MAP[questionId];
   const answers = useGameStore((s) => s.session?.answers);

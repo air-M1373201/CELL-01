@@ -13,7 +13,7 @@ import {
   LetterComposer,
   PublishChoice,
   ReauthorizeConsole,
-  ReportBrowser,
+  ReportPriorityPicker,
   SafeguardPlanner,
   TrustCalibrator,
 } from './InteractionsCh2';
@@ -35,12 +35,10 @@ export function InteractionSwitch({ node }: { node: StoryNode }): JSX.Element | 
     case 'Q05':
       return <IncidentChoice />;
     case 'Q06':
-      return <ReportBrowser />;
+      return <ReportPriorityPicker />;
     case 'Q07':
       return <PublishChoice />;
     case 'Q08':
-    case 'Q09':
-    case 'Q10':
     case 'Q11':
     case 'Q12':
     case 'Q14':

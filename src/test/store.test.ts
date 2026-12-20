@@ -3,6 +3,7 @@ import { useGameStore } from '../game/store';
 import { getQuestionNode, getNextNodeId, getStoryNode } from '../data/story';
 import { QUESTIONS } from '../data/questions';
 import { buildArchiveProfile } from '../game/resultGenerator';
+import { getQ06PresentationOrder } from '../game/branching';
 import { surveyService } from '../services/surveyService';
 import { STORAGE_KEYS } from '../services/storageKeys';
 import { clearDemoData, loadDemoData } from '../services/demoData';
@@ -41,8 +42,6 @@ const PAYLOADS: Record<QuestionId, AnswerPayload> = {
   Q06: { optionIds: ['basis', 'limitations'] },
   Q07: { optionIds: ['C'] },
   Q08: { optionIds: ['T3'] },
-  Q09: { optionIds: ['T4'] },
-  Q10: { optionIds: ['T4'] },
   Q11: { optionIds: ['T5'] },
   Q12: { optionIds: ['T3'] },
   Q13: { optionIds: ['C', 'A'] },
@@ -77,9 +76,17 @@ async function answerAndAdvance(questionId: QuestionId): Promise<void> {
   const node = getQuestionNode(questionId);
   expect(node).toBeTruthy();
   expect(store.session?.currentNodeId).toBe(node!.id);
-  const result = await store.answerQuestion(questionId, PAYLOADS[questionId]);
+  const result =
+    questionId === 'Q06'
+      ? await store.answerQuestion(questionId, PAYLOADS[questionId], { stay: true })
+      : await store.answerQuestion(questionId, PAYLOADS[questionId]);
   expect(result).not.toBeNull();
   const feedbackId = getNextNodeId(node!);
+  if (questionId === 'Q06') {
+    // Q06 提交后停留在锁定报告态，需显式 completeAnsweredNode 才推进
+    expect(useGameStore.getState().session?.currentNodeId).toBe(node!.id);
+    await useGameStore.getState().completeAnsweredNode();
+  }
   expect(useGameStore.getState().session?.currentNodeId).toBe(feedbackId);
   await advanceToNextQuestion();
 }
@@ -87,7 +94,7 @@ async function answerAndAdvance(questionId: QuestionId): Promise<void> {
 describe('游戏状态与持久化流程', () => {
   beforeEach(resetStore);
 
-  it('从新会话到 17 题全部作答并完成结局，作答记录同步落盘', async () => {
+  it('从新会话到 15 题全部作答并完成结局，作答记录同步落盘', async () => {
     const created = await useGameStore.getState().startNewSession();
     expect(created.status).toBe('in_progress');
     expect(created.consent).toBeNull();
@@ -127,20 +134,26 @@ describe('游戏状态与持久化流程', () => {
     expect(done.branch.finalPermissions).toEqual({ routine: false, hypothesis: false, plan: false });
     expect(useGameStore.getState().lastCompletedSession?.id).toBe(done.id);
 
+    expect(QUESTIONS).toHaveLength(15);
     const saved = await surveyService.getSession(done.id);
     expect(saved?.status).toBe('completed');
-    expect(Object.keys(saved?.answers ?? {})).toHaveLength(17);
+    expect(Object.keys(saved?.answers ?? {})).toHaveLength(15);
 
     const responses = await surveyService.listResponses();
-    expect(responses).toHaveLength(17);
+    expect(responses).toHaveLength(15);
     expect(responses.map((r) => r.questionId)).toEqual(QUESTIONS.map((q) => q.id));
     expect(responses.every((r) => r.sessionId === done.id && r.completed)).toBe(true);
     expect(responses.find((r) => r.questionId === 'Q01')?.branch).toContain('(assigned)');
+    expect(responses.find((r) => r.questionId === 'Q06')?.optionIds).toEqual(['basis', 'limitations']);
     expect(responses.find((r) => r.questionId === 'Q11')?.trustScore).toBe(4);
     expect(responses.find((r) => r.questionId === 'Q06')?.dimensions).toEqual(['trust', 'concern']);
+    expect(
+      responses.filter((r) => ['Q08', 'Q11', 'Q12', 'Q14'].includes(r.questionId)).map((r) => r.questionId),
+    ).toEqual(['Q08', 'Q11', 'Q12', 'Q14']);
+    expect(responses.some((r) => (['Q09', 'Q10'] as string[]).includes(r.questionId))).toBe(false);
 
     const profile = buildArchiveProfile(saved!);
-    expect(profile.answeredCount).toBe(17);
+    expect(profile.answeredCount).toBe(15);
     expect(profile.letterText).toBe('保持诚实与谨慎。');
     expect(profile.permissionChanged).toBe(true);
     expect(profile.finalPermissionSummary).toBe('逐次确认（每次调整前均需人工确认）');
@@ -213,6 +226,87 @@ describe('游戏状态与持久化流程', () => {
     expect(Object.keys(useGameStore.getState().session?.answers ?? {})).toHaveLength(0);
   });
 
+  it('Q06 提交后停留在锁定报告态，completeAnsweredNode 再推进；重复提交与空操作安全', async () => {
+    await useGameStore.getState().startNewSession();
+    await useGameStore.getState().giveConsent(true);
+    for (const q of QUESTIONS) {
+      if (q.id === 'Q06') break;
+      await answerAndAdvance(q.id);
+    }
+    const q06Node = getQuestionNode('Q06')!;
+    expect(useGameStore.getState().session?.currentNodeId).toBe(q06Node.id);
+    expect(useGameStore.getState().session?.answers.Q06).toBeUndefined();
+
+    // 未作答时 completeAnsweredNode 为空操作
+    await useGameStore.getState().completeAnsweredNode();
+    expect(useGameStore.getState().session?.currentNodeId).toBe(q06Node.id);
+
+    const first = await useGameStore.getState().answerQuestion('Q06', PAYLOADS.Q06, { stay: true });
+    expect(first?.optionIds).toEqual(['basis', 'limitations']);
+    const afterSubmit = useGameStore.getState().session!;
+    expect(afterSubmit.currentNodeId).toBe(q06Node.id);
+    expect(afterSubmit.answers.Q06?.answerData).toMatchObject({
+      selected: ['basis', 'limitations'],
+      submitted: true,
+      presentationOrder: getQ06PresentationOrder(afterSubmit.id),
+    });
+    expect(afterSubmit.answers.Q06?.answerData.submittedAt).toBe(afterSubmit.answers.Q06?.answeredAt);
+
+    const responses = await surveyService.listResponses();
+    expect(responses).toHaveLength(6);
+    const q06Rec = responses.find((r) => r.questionId === 'Q06')!;
+    expect(q06Rec.optionIds).toEqual(['basis', 'limitations']);
+    expect(q06Rec.optionLabels).toEqual([
+      '你是根据什么得出这个结果的？',
+      '你的预测有没有可能出错？',
+    ]);
+    expect(q06Rec.answerData).toMatchObject({
+      selected: ['basis', 'limitations'],
+      submitted: true,
+      presentationOrder: getQ06PresentationOrder(afterSubmit.id),
+    });
+
+    // 重复提交被忽略，不改变已锁定答案，也不新增记录
+    const again = await useGameStore.getState().answerQuestion('Q06', { optionIds: ['process', 'validation'] }, { stay: true });
+    expect(again?.optionIds).toEqual(['basis', 'limitations']);
+    expect((await surveyService.listResponses())).toHaveLength(6);
+
+    // 刷新恢复后仍停留在 Q06 已提交态
+    useGameStore.setState({ session: null, lastCompletedSession: null, hydrated: false });
+    await useGameStore.getState().hydrate();
+    expect(useGameStore.getState().session?.currentNodeId).toBe(q06Node.id);
+    expect(useGameStore.getState().session?.answers.Q06?.optionIds).toEqual(['basis', 'limitations']);
+
+    await useGameStore.getState().completeAnsweredNode();
+    expect(useGameStore.getState().session?.currentNodeId).toBe('ch3_fb06');
+
+    // 非 interaction 节点调用为空操作
+    await useGameStore.getState().completeAnsweredNode();
+    expect(useGameStore.getState().session?.currentNodeId).toBe('ch3_fb06');
+  });
+
+  it('科普卡片已读状态写入会话并随 hydrate 恢复，重复调用不重复记录', async () => {
+    const created = await useGameStore.getState().startNewSession();
+    await useGameStore.getState().giveConsent(true);
+    expect(useGameStore.getState().session?.cardsSeen).toEqual([]);
+    await useGameStore.getState().markCardSeen('k01');
+    await useGameStore.getState().markCardSeen('k01');
+    await useGameStore.getState().markCardSeen('k03');
+    expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01', 'k03']);
+
+    const persisted = await surveyService.getSession(created.id);
+    expect(persisted?.cardsSeen).toEqual(['k01', 'k03']);
+
+    useGameStore.setState({ session: null, lastCompletedSession: null, hydrated: false });
+    await useGameStore.getState().hydrate();
+    expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01', 'k03']);
+  });
+
+  it('新会话 cardsSeen 初始为空数组', async () => {
+    const created = await useGameStore.getState().startNewSession();
+    expect(created.cardsSeen).toEqual([]);
+  });
+
   it('后续访谈提交会写回会话并可在重新载入后读取', async () => {
     const created = await useGameStore.getState().startNewSession();
     await useGameStore.getState().giveConsent(true);
@@ -233,7 +327,7 @@ describe('游戏状态与持久化流程', () => {
     await useGameStore.getState().giveConsent(true);
     const loaded = await loadDemoData();
     expect(loaded.sessions).toBe(27);
-    expect(loaded.responses).toBe(24 * 17 + 6 + 11);
+    expect(loaded.responses).toBe(24 * 15 + 6 + 11);
     expect(await surveyService.listSessions()).toHaveLength(28);
 
     await clearDemoData();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../game/store';
-import { DIMENSION_META } from '../data/questions';
+import { DIMENSION_META, QUESTIONS } from '../data/questions';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { Icon } from '../components/ui/Icon';
 import { HoloButton, HoloPanel, Modal } from '../components/ui/Holo';
@@ -22,6 +22,7 @@ import {
   downloadJson,
   exportStamp,
   formatDuration,
+  participantsToCsv,
   responsesToCsv,
   sessionsToCsv,
 } from '../services/exportCsv';
@@ -112,7 +113,7 @@ function StatCard({
 const KIND_LABEL: Record<QuestionStat['kind'], string> = {
   single: '单选',
   allocation: '6 点分配',
-  'explore-report': '多项查阅',
+  'priority-pair': '五选二（信息优先级）',
   trust: '信任量表',
   'archive-priority': '优先查阅',
   'permissions-reauth': '方案选择 + 微调',
@@ -198,10 +199,10 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
                 <span className="chip">有效样本 n={stat.validN}</span>
               </div>
             )}
-            {stat.kind === 'explore-report' && (
+            {stat.kind === 'priority-pair' && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 <span className="chip">
-                  人均查阅 {stat.averageSelected == null ? '—' : stat.averageSelected.toFixed(2)} 项
+                  人均选择 {stat.averageSelected == null ? '—' : stat.averageSelected.toFixed(2)} 项（五选二）
                 </span>
               </div>
             )}
@@ -234,12 +235,12 @@ function TrustPanel({
     <HoloPanel strong brackets className="px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="hud-kicker">TRUST TRAJECTORY // 六阶段</div>
-          <h2 className="mt-0.5 text-[15px] font-semibold text-frost">公众信任变化（Q08 → Q09 → Q10 → Q11 → Q12 → Q14）</h2>
+          <div className="hud-kicker">TRUST TRAJECTORY // 四阶段</div>
+          <h2 className="mt-0.5 text-[15px] font-semibold text-frost">公众信任变化（Q08 → Q11 → Q12 → Q14）</h2>
         </div>
         <span className="chip">T1–T5 计分 0–4 · T6 不计入均值</span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-4">
         {stages.map((stage) => {
           const width = stage.average === null ? 0 : Math.max(3, (stage.average / 4) * 100);
           return (
@@ -265,7 +266,7 @@ function TrustPanel({
       </div>
       <div className="mt-3 border-t border-frost/10 pt-2.5">
         <div className="text-[10.5px] tracking-wide text-frost/40">相邻阶段配对变化（仅统计两阶段均给出 0–4 评分的参与者）</div>
-        <div className="mt-1.5 grid grid-cols-1 gap-1.5 md:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-1.5 grid grid-cols-1 gap-1.5 md:grid-cols-3 xl:grid-cols-3">
           {transitions.map((t) => (
             <div key={`${t.fromLabel}-${t.toLabel}`} className="border border-frost/10 px-2.5 py-2">
               <div className="text-[11px] leading-snug text-frost/65">
@@ -327,7 +328,7 @@ function SessionsTable({
         </thead>
         <tbody>
           {sessions.map((s) => {
-            const answered = Object.keys(s.answers).length;
+            const answered = QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length;
             const duration =
               s.startedAt && s.completedAt ? Date.parse(s.completedAt) - Date.parse(s.startedAt) : 0;
             const followWilling = s.followUp?.submittedAt ? s.followUp.willing : '';
@@ -340,7 +341,7 @@ function SessionsTable({
                   </span>
                 </td>
                 <td className="whitespace-nowrap py-2 pr-3">{STATUS_LABEL[s.status]}</td>
-                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/17</td>
+                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/{QUESTIONS.length}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.startedAt)}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.completedAt)}</td>
                 <td className="hud-number whitespace-nowrap py-2 pr-3 text-frost/60">
@@ -399,7 +400,7 @@ export default function AdminPage(): JSX.Element {
   const [busyAction, setBusyAction] = useState<null | 'demo' | 'clearDemo' | 'clearAll'>(null);
   const [confirmAction, setConfirmAction] = useState<null | 'clearDemo' | 'clearAll'>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<null | 'responses' | 'sessions' | 'json'>(null);
+  const [exporting, setExporting] = useState<null | 'responses' | 'sessions' | 'participants' | 'json'>(null);
   const noticeTimer = useRef<number | null>(null);
   const loadingRef = useRef(false);
 
@@ -495,7 +496,7 @@ export default function AdminPage(): JSX.Element {
     setCodeError(null);
   };
 
-  const handleExport = async (kind: 'responses' | 'sessions' | 'json') => {
+  const handleExport = async (kind: 'responses' | 'sessions' | 'participants' | 'json') => {
     if (exporting) return;
     setExporting(kind);
     sfx('tap');
@@ -514,6 +515,9 @@ export default function AdminPage(): JSX.Element {
       } else if (kind === 'sessions') {
         downloadCsv(`CELL-01-sessions-${filter}-${stamp}.csv`, sessionsToCsv(filtered));
         showNotice(`已导出会话 CSV：${filtered.length} 条会话。`);
+      } else if (kind === 'participants') {
+        downloadCsv(`CELL-01-participants-${filter}-${stamp}.csv`, participantsToCsv(filtered));
+        showNotice(`已导出参与者汇总宽表 CSV：${filtered.length} 行（每名参与者一行）。`);
       } else {
         downloadJson(`CELL-01-survey-${filter}-${stamp}.json`, {
           exportedAt: new Date().toISOString(),
@@ -783,6 +787,15 @@ export default function AdminPage(): JSX.Element {
               <HoloButton
                 size="sm"
                 variant="secondary"
+                icon="file-spreadsheet"
+                loading={exporting === 'participants'}
+                onClick={() => void handleExport('participants')}
+              >
+                导出参与者汇总 CSV
+              </HoloButton>
+              <HoloButton
+                size="sm"
+                variant="secondary"
                 icon="file-json"
                 loading={exporting === 'json'}
                 onClick={() => void handleExport('json')}
@@ -865,7 +878,7 @@ export default function AdminPage(): JSX.Element {
                         ))}
                     </div>
                     {dim.trustAverage !== null && (
-                      <div className="chip mt-2">信任六阶段均值 {dim.trustAverage.toFixed(2)} / 4</div>
+                      <div className="chip mt-2">信任四阶段均值 {dim.trustAverage.toFixed(2)} / 4</div>
                     )}
                     <ul className="mt-2.5 space-y-1.5 border-t border-frost/10 pt-2.5">
                       {dim.highlights.map((h) => (
@@ -887,7 +900,7 @@ export default function AdminPage(): JSX.Element {
             <section className="mt-4">
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <div className="hud-kicker">QUESTION DISTRIBUTIONS // 17 题</div>
+                  <div className="hud-kicker">QUESTION DISTRIBUTIONS // {QUESTIONS.length} 题</div>
                   <h2 className="mt-0.5 text-base font-semibold text-frost">各题作答分布</h2>
                 </div>
                 <span className="text-[11px] text-frost/40">

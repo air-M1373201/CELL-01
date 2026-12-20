@@ -132,7 +132,7 @@ function mean(values: number[]): number | null {
 }
 
 function labelOf(questionId: QuestionId, optionId: string): string {
-  if (questionId === 'Q08' || questionId === 'Q09' || questionId === 'Q10' || questionId === 'Q11' || questionId === 'Q12' || questionId === 'Q14') {
+  if (questionId === 'Q08' || questionId === 'Q11' || questionId === 'Q12' || questionId === 'Q14') {
     return getTrustOption(optionId)?.label ?? optionId;
   }
   return getShortOptionLabel(questionId, optionId);
@@ -245,17 +245,17 @@ function buildQuestionStat(questionId: QuestionId, completed: GameSession[]): Qu
       return stat;
     }
 
-    case 'explore-report': {
+    case 'priority-pair': {
       const items = QUESTIONS.find((item) => item.id === 'Q06')!.options;
       stat.options = items.map((item) => {
         const count = answers.filter((a) => a.optionIds.includes(item.id)).length;
-        return { id: item.id, label: item.label, count, ratio: ratio(count, stat.answered) };
+        return { id: item.id, label: item.title ?? item.label, count, ratio: ratio(count, stat.answered) };
       });
-      const totalViewed = answers.reduce((sum, a) => sum + a.optionIds.length, 0);
-      stat.averageSelected = stat.answered > 0 ? totalViewed / stat.answered : null;
-      const none = answers.filter((a) => a.optionIds.length === 0).length;
-      stat.extras = [{ id: 'none', label: '未展开任何信息，直接进入下一环节', count: none, ratio: ratio(none, stat.answered) }];
-      stat.note = '「查阅比例」以已作答该题的参与者人数为分母；该题允许多选或零选。';
+      const totalSelected = answers.reduce((sum, a) => sum + a.optionIds.length, 0);
+      stat.averageSelected = stat.answered > 0 ? totalSelected / stat.answered : null;
+      stat.extras = [];
+      stat.note =
+        '每人必须选择恰好两项；比例以已作答该题的参与者人数为分母，合计为 200%。该选择仅表示信息需求的优先级，不解释为信任或风险认知的绝对水平。';
       return stat;
     }
 
@@ -419,8 +419,12 @@ function highlightOf(stat: QuestionStat): string {
       const top = list.filter((item) => item.average === max).map((item) => item.label);
       return top.length > 0 ? `人均投入最多：${top.join('、')}（${max.toFixed(1)} / 6 点）` : '暂无数据';
     }
-    case 'explore-report':
-      return `人均查阅 ${(stat.averageSelected ?? 0).toFixed(1)} 项 · ${pct(ratio(stat.answered - (stat.extras[0]?.count ?? 0), stat.answered))} 的参与者查阅了至少 1 项`;
+    case 'priority-pair': {
+      const top = topOptions(stat.options);
+      return top.length > 0
+        ? `最受优先关注：${top.map((o) => o.label).join('、')}（${pct(top[0].ratio)}）· 人均选择 ${(stat.averageSelected ?? 0).toFixed(1)} 项`
+        : '暂无数据';
+    }
     case 'trust':
       return stat.average === null
         ? `暂无有效评分（${stat.answered} 人选择无法判断）`
@@ -471,7 +475,10 @@ export function computeAdminStats(allSessions: GameSession[], filter: AdminFilte
     completionRate: participants > 0 ? completed.length / participants : 0,
     averageDurationMs: mean(durations),
     lastCompletedAt: completed[0]?.completedAt ?? null,
-    totalAnswered: sessions.reduce((sum, s) => sum + Object.keys(s.answers).length, 0),
+    totalAnswered: sessions.reduce(
+      (sum, s) => sum + QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length,
+      0,
+    ),
   };
 
   const questions = QUESTIONS.map((q) => buildQuestionStat(q.id, completed));

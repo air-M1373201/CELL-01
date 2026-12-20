@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { buildArchiveProfile } from '../game/resultGenerator';
-import { PERMISSION_DEFS } from '../data/questions';
+import { PERMISSION_DEFS, QUESTIONS } from '../data/questions';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { BootSequence } from '../components/cover/BootSequence';
 import { Icon } from '../components/ui/Icon';
@@ -361,8 +361,8 @@ export default function ArchivePage(): JSX.Element {
           <div className="hud-kicker">ARCHIVE PENDING // 档案尚未生成</div>
           <h1 className="mt-2 text-lg font-semibold text-frost">这份任务尚未完成</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-frost/65">
-            完成全部 17 项科研协作互动后，才会生成《CELL-01 人机科研协作档案》。当前已记录{' '}
-            {Object.keys(target.answers).length}/17 题。
+            完成全部 {QUESTIONS.length} 项科研协作互动后，才会生成《CELL-01 人机科研协作档案》。当前已记录{' '}
+            {QUESTIONS.filter((q) => Boolean(target.answers[q.id])).length}/{QUESTIONS.length} 题。
           </p>
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
             {canResume && (
@@ -440,42 +440,26 @@ export default function ArchivePage(): JSX.Element {
             <div className="flex shrink-0 items-center gap-3">
               <HoloPanel className="flex items-center gap-3 px-3 py-2.5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-cyanx/45 bg-cyanx/10 text-cyanx">
-                  <Icon name={profile.styleTag.icon} className="h-5 w-5" />
+                  <Icon name="activity" className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
-                  <div className="hud-kicker text-[9.5px]">协作风格标签 · 趣味标签</div>
-                  <div className="text-[15px] font-semibold text-frost">{profile.styleTag.label}</div>
+                  <div className="hud-kicker text-[9.5px]">协作回顾 · 非人格分类</div>
+                  <div className="text-[13px] font-semibold text-frost">
+                    {profile.trustChanged ? '四轮信任评价有所变化' : '四轮信任评价保持一致'}
+                  </div>
                 </div>
               </HoloPanel>
             </div>
           </div>
           <p className="mt-3 border-t border-frost/10 pt-2.5 text-[11px] leading-relaxed text-frost/45">
-            「{profile.styleTag.label}」只是对你本次协作方式的一段趣味描述（{profile.styleTag.description}），不是人格分类或心理测评，也不代表任何优劣。
-          </p>
-        </HoloPanel>
-
-        {/* 信任变化 */}
-        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
-          <SectionHeader
-            icon="activity"
-            kicker="TRUST CALIBRATION // 六阶段"
-            title="信任变化曲线"
-            right={<span className="chip">刻度 0–4 · 回顾示意</span>}
-          />
-          <div className="scroll-thin mt-3 overflow-x-auto pb-1">
-            <div className="min-w-[540px]">
-              <TrustCurve points={profile.trustPoints} />
-            </div>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-frost/40">
-            没有标准答案：信任可以上升、下降或保持不变。选择「信息不足，无法判断」的阶段以虚线菱形标出，该阶段不参与折线连接。
+            本档案依据你在本次虚构科研模拟中的实际选择生成，不划分固定人格类型、不预设标准答案、不排名，也不把一次体验解释为长期稳定的价值观。
           </p>
         </HoloPanel>
 
         <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {/* 研究方向与协作 */}
+          {/* 01 研究方向 */}
           <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="compass" kicker="RESEARCH CONTEXT" title="研究方向与协作方式" />
+            <SectionHeader icon="compass" kicker="01 // RESEARCH DIRECTION" title="研究方向" />
             <div className="mt-2">
               <InfoRow label="研究方向">
                 {profile.direction?.title ?? '未记录'}
@@ -490,24 +474,53 @@ export default function ArchivePage(): JSX.Element {
                 </InfoRow>
               )}
               <InfoRow label="协作模式">{profile.collaborationModeLabel}</InfoRow>
-              <InfoRow label="意外结果处理">{profile.incidentChoiceLabel}</InfoRow>
-              <InfoRow label="报告展示方式">{profile.publishChoiceLabel}</InfoRow>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+              方向只影响模拟情境，不设优劣；你在过程中做出的其他选择记录在下方各项中。
+            </p>
+          </HoloPanel>
+
+          {/* 02 对虚拟细胞与 Agent 的期待 */}
+          <HoloPanel className="px-4 py-4 sm:px-5">
+            <SectionHeader icon="zap" kicker="02 // EXPECTATIONS" title="对虚拟细胞与 AI 的期待" />
+            <div className="mt-2">
+              {profile.expectationPoints.map((p) => (
+                <InfoRow key={p.key} label={p.label}>
+                  {p.value}
+                </InfoRow>
+              ))}
+            </div>
+            <div className="mt-3 space-y-2">
+              <div className="text-[11px] text-frost/45">系统升级计划的 6 点分配</div>
+              {profile.upgradeAllocation.map((u) => (
+                <div key={u.id} className="flex items-center gap-2.5">
+                  <span className="w-[92px] shrink-0 truncate text-xs text-frost/70">{u.label}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-frost/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex"
+                      style={{ width: `${(u.points / 6) * 100}%` }}
+                    />
+                  </div>
+                  <span className="hud-number w-9 shrink-0 text-right text-xs text-frost/80">{u.points} 点</span>
+                </div>
+              ))}
             </div>
           </HoloPanel>
 
-          {/* 协议与权限 */}
+          {/* 03 AI 自主权限设置倾向 */}
           <HoloPanel className="px-4 py-4 sm:px-5">
             <SectionHeader
               icon="shield-check"
-              kicker="PROTOCOL & PERMISSIONS"
-              title="协作协议与自主权限"
-              right={<span className="chip">{profile.permissionChanged ? '权限已调整' : '权限未变化'}</span>}
+              kicker="03 // AUTONOMY & PERMISSIONS"
+              title="AI 自主权限设置倾向"
+              right={<span className="chip">{profile.permissionChanged ? '权限较初始已调整' : '权限与初始一致'}</span>}
             />
             <div className="mt-2">
-              <InfoRow label="初始协议（第二章）">{profile.initialProtocolLabel}</InfoRow>
-              <InfoRow label="最终权限">
-                {profile.finalPermissions ? profile.finalPermissionSummary : '未记录'}
-              </InfoRow>
+              {profile.permissionPoints.map((p) => (
+                <InfoRow key={p.key} label={p.label}>
+                  {p.value}
+                </InfoRow>
+              ))}
             </div>
             {profile.finalPermissions && (
               <div className="mt-2.5 space-y-1.5">
@@ -540,61 +553,96 @@ export default function ArchivePage(): JSX.Element {
             )}
           </HoloPanel>
 
-          {/* 升级点分配 */}
+          {/* 04 研究报告信息关注重点 */}
           <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader
-              icon="zap"
-              kicker="UPGRADE PLAN // 6 点"
-              title="系统升级计划"
-              right={
-                profile.topUpgradeLabels.length > 0 ? (
-                  <span className="chip">投入最多：{profile.topUpgradeLabels.join('、')}</span>
-                ) : undefined
-              }
-            />
-            <div className="mt-3 space-y-2">
-              {profile.upgradeAllocation.map((u) => (
-                <div key={u.id} className="flex items-center gap-2.5">
-                  <span className="w-[92px] shrink-0 truncate text-xs text-frost/70">{u.label}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-frost/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex"
-                      style={{ width: `${(u.points / 6) * 100}%` }}
-                    />
-                  </div>
-                  <span className="hud-number w-9 shrink-0 text-right text-xs text-frost/80">{u.points} 点</span>
-                </div>
-              ))}
-            </div>
-          </HoloPanel>
-
-          {/* 查阅与调查 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="scan-eye" kicker="INFORMATION CHECK" title="信息查阅与问题调查" />
+            <SectionHeader icon="scan-eye" kicker="04 // REPORT PRIORITIES" title="研究报告信息关注重点" />
             <div className="mt-2">
-              <InfoRow label="报告查阅顺序">
-                {profile.inspectedOrder.length > 0 ? (
-                  <span className="flex flex-wrap justify-end gap-1">
-                    {profile.inspectedOrder.map((item, i) => (
+              <InfoRow label="优先了解的两项">
+                {profile.reportFocus.length > 0 ? (
+                  <span className="flex flex-col items-end gap-1">
+                    {profile.reportFocus.map((item, i) => (
                       <span key={item.id} className="chip px-1.5 py-0 text-[10.5px]">
-                        {i + 1}. {item.label}
+                        {i + 1}. {item.code} · {item.question}
                       </span>
                     ))}
                   </span>
                 ) : (
-                  '未展开查阅，直接进入下一环节'
+                  '未记录'
                 )}
               </InfoRow>
-              <InfoRow label="最先查阅档案">{profile.firstInvestigationFocus}</InfoRow>
-              <InfoRow label="调查查阅顺序">
+              <InfoRow label="五项问题首次呈现顺序">
+                {profile.reportPresentationOrder.length > 0 ? (
+                  <span className="flex flex-wrap justify-end gap-1">
+                    {profile.reportPresentationOrder.map((label, i) => (
+                      <span key={`${label}-${i}`} className="chip px-1.5 py-0 text-[10.5px]">
+                        {i + 1}. {label}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  '未作答'
+                )}
+              </InfoRow>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+              该选择只表示你在评估报告时的信息需求优先级，不解释为信任或风险认知的绝对水平；五项完整报告在你提交后统一展示。
+            </p>
+          </HoloPanel>
+        </div>
+
+        {/* 05 四轮信任变化轨迹 */}
+        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
+          <SectionHeader
+            icon="activity"
+            kicker="05 // TRUST CALIBRATION · 四轮信任"
+            title="四轮信任变化轨迹"
+            right={<span className="chip">刻度 0–4 · 回顾示意</span>}
+          />
+          <div className="scroll-thin mt-3 overflow-x-auto pb-1">
+            <div className="min-w-[540px]">
+              <TrustCurve points={profile.trustPoints} />
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {profile.trustPoints.map((p) => (
+              <div key={p.stageKey} className="border border-frost/10 bg-ink/40 px-2.5 py-2">
+                <div className="text-[11px] text-frost/50">{p.label}</div>
+                <div className="mt-0.5 text-[12.5px] font-medium text-frost/90">
+                  {p.optionId ? p.trustLabel : '未记录'}
+                </div>
+                <div className="hud-number mt-0.5 text-[10px] text-frost/40">
+                  {p.optionId === 'T6' ? '不计入 0–4 分' : p.score === null ? '—' : `${p.score} / 4`}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+            四轮依次对应：初步预测报告后（Q08）、独立实验初步支持预测后（Q11）、新证据与原预测矛盾后（Q12）、AI 提交修正报告后（Q14）。没有标准答案：信任可以上升、下降或保持不变。选择「信息不足，无法判断」的阶段以虚线菱形标出，该阶段不参与折线连接。以上仅反映本次模拟中的选择，不代表长期稳定的态度。
+          </p>
+        </HoloPanel>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {/* 06 对 AI 科研协作的主要顾虑 */}
+          <HoloPanel className="px-4 py-4 sm:px-5">
+            <SectionHeader icon="triangle-alert" kicker="06 // CONCERNS" title="对 AI 科研协作的主要顾虑" />
+            <div className="mt-2">
+              {profile.concernPoints.map((p) => (
+                <InfoRow key={p.key} label={p.label}>
+                  {p.value}
+                </InfoRow>
+              ))}
+              <InfoRow label="信息核查顺序">
                 {profile.investigationOrder.length > 0 ? profile.investigationOrder.join(' → ') : '未记录'}
               </InfoRow>
             </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+              以上回顾来自你在意外结果处理、报告公开方式与信息核查环节中的实际选择。
+            </p>
           </HoloPanel>
 
-          {/* 优先保障机制 */}
+          {/* 07 选择的安全保障措施 */}
           <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="life-buoy" kicker="SAFEGUARDS // 优先三项" title="最应优先完善的保障机制" />
+            <SectionHeader icon="life-buoy" kicker="07 // SAFEGUARDS · 优先三项" title="选择的安全保障措施" />
             {profile.safeguardLabels.length > 0 ? (
               <ol className="mt-3 space-y-2">
                 {profile.safeguardLabels.slice(0, 3).map((label, i) => (
@@ -612,11 +660,11 @@ export default function ArchivePage(): JSX.Element {
             <p className="mt-2 text-[11px] text-frost/40">按你在第 16 题的点击顺序排列。</p>
           </HoloPanel>
 
-          {/* 给未来的一封信 */}
+          {/* 08 给未来的一封信 */}
           <HoloPanel className="px-4 py-4 sm:px-5">
             <SectionHeader
               icon="bookmark"
-              kicker="LETTER TO THE FUTURE"
+              kicker="08 // OPEN FEEDBACK"
               title="给未来科研伙伴的一封信"
               right={<span className="chip">{profile.letterSkipped ? '已跳过（选填）' : '已封存'}</span>}
             />
@@ -629,6 +677,15 @@ export default function ArchivePage(): JSX.Element {
                 {profile.letterText}
               </blockquote>
             )}
+          </HoloPanel>
+
+          {/* 报告公开发布倾向（补充） */}
+          <HoloPanel className="px-4 py-4 sm:px-5">
+            <SectionHeader icon="message-square-question" kicker="EXTRA // 过程记录" title="其他过程选择" />
+            <div className="mt-2">
+              <InfoRow label="报告展示方式">{profile.publishChoiceLabel}</InfoRow>
+              <InfoRow label="意外结果处理">{profile.incidentChoiceLabel}</InfoRow>
+            </div>
           </HoloPanel>
 
           {/* 结束语 */}
@@ -675,6 +732,9 @@ export default function ArchivePage(): JSX.Element {
               返回封面
             </HoloButton>
           </div>
+          <p className="mt-2.5 text-[11px] leading-relaxed text-frost/40">
+            「再体验一次」会创建一个新的匿名会话并重新开始；已有的历史记录与这份档案仍保留在本机，不会被覆盖或删除。
+          </p>
           {notice && (
             <p className="mt-2.5 text-xs text-cyanx/90" role="status">
               {notice}
@@ -750,7 +810,7 @@ export default function ArchivePage(): JSX.Element {
         </HoloPanel>
 
         <footer className="mt-5 flex flex-col gap-1.5 border-t border-frost/10 pt-3 text-[11px] leading-relaxed text-frost/40 sm:flex-row sm:items-center sm:justify-between">
-          <span>虚构科幻科普模拟 · 不执行真实生物实验 · 本档案不构成科学结论、医疗建议或心理测评。</span>
+          <span>虚构科幻科普模拟 · 不执行真实生物实验 · 本档案仅呈现本次模拟中的选择与变化，不构成人格分类、价值评判、知识评分或科学结论。</span>
           <span className="hud-number shrink-0">SESSION {profile.sessionId}</span>
         </footer>
       </div>

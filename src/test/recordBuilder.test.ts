@@ -6,7 +6,7 @@ import {
   sanitizePermissionSet,
 } from '../game/recordBuilder';
 import type { BranchState, ProtocolOptionId, QuestionId } from '../game/types';
-import { getInitialPermissions } from '../game/branching';
+import { getInitialPermissions, getQ06PresentationOrder } from '../game/branching';
 
 const SESSION_ID = 'S-TEST';
 const AT = '2026-11-27T08:00:00.000Z';
@@ -96,24 +96,35 @@ describe('作答校验与记录生成', () => {
     expect(() => build('Q07', { optionIds: [] })).toThrow('请选择处理方案。');
   });
 
-  it('Q06：允许查阅 0 份，过滤非法与重复并保留顺序', () => {
-    const empty = build('Q06', { optionIds: [] });
-    expect(empty.answer.optionIds).toEqual([]);
-    expect(empty.answer.skipped).toBe(false);
-    expect(empty.answer.answerData).toEqual({ viewedOrder: [], viewedCount: 0, firstFocus: null, directContinue: true });
+  it('Q06：必须恰好选择两项，记录选择、呈现顺序与提交信息', () => {
+    expect(() => build('Q06', { optionIds: [] })).toThrow('请选择你最关注的两项信息。');
+    expect(() => build('Q06', { optionIds: ['basis'] })).toThrow('请选择你最关注的两项信息。');
+    expect(() => build('Q06', { optionIds: ['basis', 'process', 'limitations'] })).toThrow('请选择你最关注的两项信息。');
+    expect(() => build('Q06', { optionIds: ['basis', 'basis'] })).toThrow('请选择你最关注的两项信息。');
+    expect(() => build('Q06', { optionIds: ['basis', 'nope'] })).toThrow('请选择你最关注的两项信息。');
+    expect(() => build('Q06', {})).toThrow('请选择你最关注的两项信息。');
 
-    const some = build('Q06', { optionIds: ['basis', 'nope', 'basis', 'validation', 'limitations'] });
-    expect(some.answer.optionIds).toEqual(['basis', 'validation', 'limitations']);
-    expect(some.answer.answerData).toEqual({
-      viewedOrder: ['basis', 'validation', 'limitations'],
-      viewedCount: 3,
-      firstFocus: 'basis',
-      directContinue: false,
+    const ok = build('Q06', { optionIds: ['validation', 'basis'] });
+    expect(ok.answer.optionIds).toEqual(['validation', 'basis']);
+    expect(ok.answer.skipped).toBe(false);
+    expect(ok.answer.answerText).toBe('');
+    expect(ok.answer.answerData).toEqual({
+      selected: ['validation', 'basis'],
+      presentationOrder: getQ06PresentationOrder(SESSION_ID),
+      submitted: true,
+      submittedAt: AT,
     });
-    expect(some.answer.optionLabels).toEqual(['预测依据', '独立验证状态', '模型局限']);
+    const order = ok.answer.answerData.presentationOrder as string[];
+    expect(order).toHaveLength(5);
+    expect([...order].sort()).toEqual(['basis', 'human_review', 'limitations', 'process', 'validation']);
+    expect(ok.answer.optionLabels).toEqual([
+      '这个结果在真实实验中得到证实了吗？',
+      '你是根据什么得出这个结果的？',
+    ]);
+    expect(ok.branchAfter).toEqual({});
   });
 
-  it('Q08–Q12 与 Q14：信任量表记分，T6 记空', () => {
+  it('Q08 / Q11 / Q12 / Q14：信任量表记分，T6 记空', () => {
     const t5 = build('Q11', { optionIds: ['T5'] });
     expect(t5.trustScore).toBe(4);
     expect(t5.answer.answerData).toMatchObject({ trustScore: 4, trustLabel: '非常信任', stage: 'validated' });
@@ -127,8 +138,8 @@ describe('作答校验与记录生成', () => {
     expect(t1.trustScore).toBe(0);
     expect(t1.answer.answerData.stage).toBe('initial');
 
-    expect(() => build('Q09', { optionIds: ['T7'] })).toThrow('请选择你的信任判断。');
-    expect(() => build('Q10', { optionIds: [] })).toThrow('请选择你的信任判断。');
+    expect(() => build('Q11', { optionIds: ['T7'] })).toThrow('请选择你的信任判断。');
+    expect(() => build('Q12', { optionIds: [] })).toThrow('请选择你的信任判断。');
   });
 
   it('Q13：至少查阅一份档案，去重保序', () => {
@@ -260,7 +271,7 @@ describe('调研记录与用时', () => {
     expect(rec.completed).toBe(true);
     expect(rec.totalElapsedMs).toBe(12345);
 
-    const q06 = build('Q06', { optionIds: ['basis'] });
+    const q06 = build('Q06', { optionIds: ['basis', 'limitations'] });
     const rec6 = createResponseRecord({
       session,
       questionId: 'Q06',

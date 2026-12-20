@@ -39,7 +39,7 @@ export const CHAPTERS: ChapterDef[] = [
     code: 'CHAPTER 04',
     title: '一份不断完善的研究报告',
     subtitle: '在信息逐步补充中，标记你的信任程度',
-    objective: '观察信息透明度、专业审核及独立验证与信任变化的关系',
+    objective: '观察解释与局限、专业审核、独立验证与信任变化的关系',
   },
   {
     id: 'ch5',
@@ -69,4 +69,4 @@ export const CHAPTERS: ChapterDef[] = [
 
 export const CHAPTER_MAP = Object.fromEntries(CHAPTERS.map((c) => [c.id, c])) as Record<string, ChapterDef>;
 
-export const TOTAL_QUESTIONS = 17;
+export const TOTAL_QUESTIONS = 15;

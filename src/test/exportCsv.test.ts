@@ -4,13 +4,55 @@ import {
   csvEscape,
   exportStamp,
   formatDuration,
+  participantsToCsv,
   responsesToCsv,
   sessionsToCsv,
 } from '../services/exportCsv';
 import { createResponseRecord } from '../game/recordBuilder';
 import { buildArchiveProfile } from '../game/resultGenerator';
+import { getQ06PresentationOrder } from '../game/branching';
 import { makeSession } from './helpers';
-import type { ResponseRecord } from '../game/types';
+import type { GameSession, ResponseRecord } from '../game/types';
+
+function parseCsv(csv: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < csv.length; i += 1) {
+    const ch = csv[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csv[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' && csv[i + 1] === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      i += 1;
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
 
 function sampleResponse(overrides: Partial<ResponseRecord> = {}): ResponseRecord {
   return {
@@ -123,6 +165,7 @@ describe('会话 CSV', () => {
     expect(lines).toHaveLength(2);
     expect(csv).toContain('TEST-SESSION-DEMO');
     expect(csv).toContain(',1,completed,1,');
+    expect(lines[1].split(',')[6]).toBe('15');
     expect(csv).toContain('"愿意参加, 后续访谈"');
     expect(csv).toContain(',yes,');
 
@@ -131,19 +174,142 @@ describe('会话 CSV', () => {
   });
 });
 
+describe('参与者汇总宽表 CSV', () => {
+  it('表头 46 列，包含五选二、四轮信任与卡片字段，且不含已移除的 Q09/Q10 列', () => {
+    const csv = participantsToCsv([]);
+    const rows = parseCsv(csv);
+    expect(rows).toHaveLength(1);
+    const headers = rows[0];
+    expect(headers).toHaveLength(46);
+    expect(headers[0]).toBe('session_id');
+    expect(headers[45]).toBe('followup_feedback');
+    [
+      'q06_presentation_order',
+      'q06_selected',
+      'q06_selected_labels',
+      'q06_submitted',
+      'q06_submitted_at',
+      'q08_trust',
+      'q11_trust',
+      'q12_trust',
+      'q14_trust',
+      'cards_seen',
+    ].forEach((h) => expect(headers).toContain(h));
+    expect(headers.some((h) => h.includes('q09') || h.includes('q10'))).toBe(false);
+  });
+
+  it('每名参与者一行，正确输出五选二、四轮信任、卡片、后续访谈与特殊字符', () => {
+    const session = makeSession({ q17Text: '你好,\n"世界"', isDemo: true });
+    session.cardsSeen = ['k01', 'k05'];
+    session.followUp = { willing: 'yes', feedback: '愿意参加, "后续"访谈', submittedAt: '2026-11-28T02:00:00.000Z' };
+    const csv = participantsToCsv([session]);
+    const rows = parseCsv(csv);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveLength(rows[0].length);
+    const cols = Object.fromEntries(rows[0].map((h, i) => [h, i]));
+    const cell = (h: string) => rows[1][cols[h]];
+
+    expect(cell('session_id')).toBe('TEST-SESSION-DEMO');
+    expect(cell('participant_id')).toBe('P-TEST0001');
+    expect(cell('is_demo')).toBe('1');
+    expect(cell('status')).toBe('completed');
+    expect(cell('completed')).toBe('1');
+    expect(cell('consent')).toBe('1');
+    expect(cell('duration_ms')).toBe('1440000');
+    expect(cell('answered_count')).toBe('15');
+    expect(cell('total_questions')).toBe('15');
+    expect(cell('direction_id')).toBe('disease');
+    expect(cell('direction_assigned_by_system')).toBe('0');
+    expect(cell('direction_choice')).toBe('A');
+    expect(cell('collaboration_mode')).toBe('assistant');
+    expect(cell('initial_protocol')).toBe('B');
+    expect(cell('initial_permissions')).toBe('routine');
+    expect(cell('publish_choice')).toBe('C');
+    expect(cell('reauth_choice')).toBe('A');
+    expect(cell('final_permissions')).toBe('routine');
+    expect(cell('q06_presentation_order')).toBe(getQ06PresentationOrder(session.id).join('|'));
+    expect(cell('q06_selected')).toBe('basis|limitations');
+    expect(cell('q06_selected_labels')).toBe('预测依据|出错可能');
+    expect(cell('q06_submitted')).toBe('1');
+    expect(cell('q06_submitted_at')).toBe(session.answers.Q06!.answeredAt);
+    expect(cell('q07_publish')).toBe('C');
+    expect(cell('q08_trust')).toBe('T3');
+    expect(cell('q11_trust')).toBe('T3');
+    expect(cell('q12_trust')).toBe('T3');
+    expect(cell('q14_trust')).toBe('T3');
+    expect(cell('q13_first_focus')).toBe('D');
+    expect(cell('q13_viewed_order')).toBe('D|B');
+    expect(cell('q15_reauth')).toBe('A');
+    expect(cell('q15_final_permissions')).toBe('routine');
+    expect(cell('q15_permissions_modified')).toBe('0');
+    expect(cell('q16_safeguards')).toBe('B|E|G');
+    expect(cell('q17_letter')).toBe('你好,\n"世界"');
+    expect(cell('q17_skipped')).toBe('0');
+    expect(cell('cards_seen')).toBe('k01|k05');
+    expect(cell('followup_willing')).toBe('yes');
+    expect(cell('followup_submitted_at')).toBe('2026-11-28T02:00:00.000Z');
+    expect(cell('followup_feedback')).toBe('愿意参加, "后续"访谈');
+
+    expect(csv).toContain('"你好,\n""世界"""');
+    expect(csv).toContain('"愿意参加, ""后续""访谈"');
+  });
+
+  it('未作答字段与不完整会话安全输出空字符串', () => {
+    const empty = { ...makeSession(), answers: {}, branch: {} } as GameSession;
+    const partial = makeSession({ isDemo: true });
+    const rows = parseCsv(participantsToCsv([empty, partial]));
+    expect(rows).toHaveLength(3);
+    const cols = Object.fromEntries(rows[0].map((h, i) => [h, i]));
+    const cell = (rowIdx: number, h: string) => rows[rowIdx][cols[h]];
+
+    expect(cell(1, 'answered_count')).toBe('0');
+    expect(cell(1, 'total_questions')).toBe('15');
+    expect(cell(1, 'direction_id')).toBe('');
+    expect(cell(1, 'direction_assigned_by_system')).toBe('');
+    expect(cell(1, 'initial_permissions')).toBe('');
+    expect(cell(1, 'final_permissions')).toBe('');
+    expect(cell(1, 'q06_presentation_order')).toBe('');
+    expect(cell(1, 'q06_selected')).toBe('');
+    expect(cell(1, 'q06_selected_labels')).toBe('');
+    expect(cell(1, 'q06_submitted')).toBe('');
+    expect(cell(1, 'q06_submitted_at')).toBe('');
+    expect(cell(1, 'q08_trust')).toBe('');
+    expect(cell(1, 'q14_trust')).toBe('');
+    expect(cell(1, 'q15_permissions_modified')).toBe('');
+    expect(cell(1, 'q17_letter')).toBe('');
+    expect(cell(1, 'q17_skipped')).toBe('');
+    expect(cell(1, 'cards_seen')).toBe('');
+    expect(cell(1, 'followup_willing')).toBe('');
+    expect(cell(1, 'followup_feedback')).toBe('');
+    expect(participantsToCsv([empty]).split('\r\n')).toHaveLength(2);
+  });
+});
+
 describe('档案摘要、时长与时间戳', () => {
-  it('buildArchiveSummaryText 包含关键字段与免责声明', () => {
+  it('buildArchiveSummaryText 包含八项关键字段与免责声明', () => {
     const profile = buildArchiveProfile(makeSession());
     const text = buildArchiveSummaryText(profile);
     expect(text).toContain('CELL-01');
     expect(text).toContain('匿名编号：P-TEST0001');
-    expect(text).toContain('已完成 17/17');
+    expect(text).toContain('已完成 15/15');
     expect(text).toContain('疾病研究');
-    expect(text).toContain(profile.styleTag.label);
-    expect(text).toContain('趣味标签，非心理测评');
-    expect(text).toContain('不构成人格分类、价值评判或知识评分');
-    expect(text).toContain('→');
     expect(text).toContain('疾病机制模拟项目');
+    expect(text).toContain('【对虚拟细胞与 AI 的期待】');
+    expect(text).toContain('【AI 自主权限设置倾向】');
+    expect(text).toContain('【研究报告信息关注重点】');
+    expect(text).toContain('优先了解的两项：你是根据什么得出这个结果的？（预测依据）；你的预测有没有可能出错？（出错可能）');
+    expect(text).toContain('五个问题的首次呈现顺序：');
+    expect(text).toContain(profile.reportPresentationOrder.join(' → '));
+    expect(text).toContain('【四轮信任变化轨迹】');
+    expect(text).toContain('初始信任：一般 → 信任建立：一般 → 信任受损：一般 → 信任修复：一般');
+    expect(text).toContain('【对 AI 科研协作的主要顾虑】');
+    expect(text).toContain('【选择的安全保障措施】');
+    expect(text).toContain('【给未来伙伴的信】希望未来的科研伙伴始终保持诚实与谨慎。');
+    expect(text).toContain('不构成人格分类、价值评判或知识评分');
+    expect(text).toContain('也不代表长期稳定的价值观');
+    expect(text).not.toContain('趣味标签');
+    expect(text).not.toContain('非心理测评');
+    expect(text).not.toContain('STYLE_TAGS');
   });
 
   it('formatDuration 处理秒、分钟与异常值', () => {

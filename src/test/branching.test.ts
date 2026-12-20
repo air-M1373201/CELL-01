@@ -7,6 +7,7 @@ import {
   getInvestigationContent,
   getProtocolLabel,
   getPublishFeedback,
+  getQ06PresentationOrder,
   getStoryContext,
   getUpgradeSummary,
   hashString,
@@ -19,6 +20,7 @@ import {
   resolveReauthPresetLabel,
 } from '../game/branching';
 import { DIRECTION_ORDER } from '../data/directions';
+import { REPORT_INFO_ITEMS } from '../data/questions';
 import { makeSession, DEFAULT_ALLOCATION } from './helpers';
 
 describe('权限模型', () => {
@@ -107,6 +109,34 @@ describe('研究方向解析', () => {
     expect(seen.size).toBeGreaterThanOrEqual(2);
     expect(hashString('cell01')).toBe(hashString('cell01'));
     expect(hashString('cell01')).not.toBe(hashString('cell02'));
+  });
+});
+
+describe('Q06 五问首次呈现顺序', () => {
+  it('同一会话内顺序稳定，且为五个选项的完整排列', () => {
+    const allIds = REPORT_INFO_ITEMS.map((i) => i.id);
+    const first = getQ06PresentationOrder('SESSION-A');
+    const again = getQ06PresentationOrder('SESSION-A');
+    expect(first).toEqual(again);
+    expect(first).toHaveLength(5);
+    expect(new Set(first).size).toBe(5);
+    expect([...first].sort()).toEqual([...allIds].sort());
+    expect(first).not.toBe(again);
+  });
+
+  it('不同会话可得到不同呈现顺序，且不改动原始选项顺序', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i += 1) {
+      seen.add(getQ06PresentationOrder(`SESSION-${i}`).join('|'));
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(2);
+    expect(REPORT_INFO_ITEMS.map((i) => i.id)).toEqual([
+      'basis',
+      'process',
+      'limitations',
+      'human_review',
+      'validation',
+    ]);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   PERMISSION_DEFS,
   PROTOCOL_OPTIONS,
   QUESTION_MAP,
+  REPORT_INFO_ITEMS,
   REAUTH_OPTIONS,
   UPGRADE_AREAS,
 } from '../data/questions';
@@ -100,6 +101,27 @@ export function hashString(input: string): number {
 export function pickRandomDirection(seed: string): DirectionId {
   const index = hashString(seed) % DIRECTION_ORDER.length;
   return DIRECTION_ORDER[index];
+}
+
+/**
+ * Q06 五个问题的首次呈现顺序：以匿名会话 ID 为种子做确定性洗牌，
+ * 同一会话在刷新或恢复后顺序保持不变，不同会话之间顺序可不同。
+ */
+export function getQ06PresentationOrder(sessionId: string): string[] {
+  const ids = REPORT_INFO_ITEMS.map((item) => item.id);
+  let state = hashString(`${sessionId}:Q06:presentation`) || 1;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = ids.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
 }
 
 export function resolveDirectionForAnswer(optionId: string, seed: string): { directionId: DirectionId; assignedBySystem: boolean } {
