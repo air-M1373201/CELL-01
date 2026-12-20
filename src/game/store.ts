@@ -1,0 +1,297 @@
+import { create } from 'zustand';
+import { STORY_NODE_MAP, STORY_START_NODE_ID, COMPLETE_NODE_ID, getNextNodeId, getStoryNode } from '../data/story';
+import { getQuestion } from '../data/questions';
+import type {
+  FollowUpRecord,
+  GameSession,
+  GameSettings,
+  QuestionId,
+  ScenePreview,
+} from './types';
+import { surveyService } from '../services/surveyService';
+import { STORAGE_KEYS } from '../services/storageKeys';
+import { createParticipantId, createSessionId } from '../services/ids';
+import {
+  createAnswerForQuestion,
+  createResponseRecord,
+  computeTotalElapsed,
+  type AnswerPayload,
+} from './recordBuilder';
+
+const MAX_RESPONSE_TIME_MS = 30 * 60 * 1000;
+
+function loadSettings(): GameSettings {
+  const prefersReduced =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
+  const defaults: GameSettings = { sound: true, reducedMotion: prefersReduced, typewriter: true };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      sound: typeof parsed.sound === 'boolean' ? parsed.sound : defaults.sound,
+      reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaults.reducedMotion,
+      typewriter: typeof parsed.typewriter === 'boolean' ? parsed.typewriter : defaults.typewriter,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function persistSettings(settings: GameSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+  } catch (error) {
+    console.warn('[CELL-01] 保存设置失败', error);
+  }
+}
+
+async function saveSessionSafe(session: GameSession): Promise<void> {
+  try {
+    await surveyService.saveSession(session);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(STORAGE_KEYS.currentSessionId, session.id);
+    }
+  } catch (error) {
+    console.error('[CELL-01] 自动保存进度失败', error);
+  }
+}
+
+export interface GameStore {
+  session: GameSession | null;
+  lastCompletedSession: GameSession | null;
+  settings: GameSettings;
+  hydrated: boolean;
+  preview: ScenePreview;
+  hydrate: () => Promise<void>;
+  startNewSession: () => Promise<GameSession>;
+  giveConsent: (accept: boolean) => Promise<void>;
+  answerQuestion: (questionId: QuestionId, payload: AnswerPayload) => Promise<GameSession['answers'][QuestionId] | null>;
+  advance: () => Promise<void>;
+  setPreview: (patch: Partial<ScenePreview>) => void;
+  resetPreview: () => void;
+  updateSettings: (patch: Partial<GameSettings>) => void;
+  submitFollowUp: (
+    sessionId: string,
+    payload: { willing: FollowUpRecord['willing']; feedback: string },
+  ) => Promise<GameSession | null>;
+  loadSession: (sessionId: string) => Promise<GameSession | null>;
+  refreshLastCompleted: () => Promise<void>;
+}
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  session: null,
+  lastCompletedSession: null,
+  settings: { sound: true, reducedMotion: false, typewriter: true },
+  hydrated: false,
+  preview: {},
+
+  hydrate: async () => {
+    const settings = loadSettings();
+    let session: GameSession | null = null;
+    let lastCompletedSession: GameSession | null = null;
+    try {
+      const currentId = window.localStorage.getItem(STORAGE_KEYS.currentSessionId);
+      if (currentId) {
+        session = await surveyService.getSession(currentId);
+      }
+      if (session && session.status === 'in_progress') {
+        session = { ...session, nodeEnteredAt: Date.now() };
+      }
+      const sessions = await surveyService.listSessions();
+      const completed = sessions
+        .filter((s) => s.status === 'completed')
+        .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
+      lastCompletedSession = completed[0] ?? null;
+    } catch (error) {
+      console.warn('[CELL-01] 读取历史进度失败', error);
+    }
+    set({ settings, session, lastCompletedSession, hydrated: true });
+  },
+
+  startNewSession: async () => {
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    const session: GameSession = {
+      id: createSessionId(false),
+      participantId: createParticipantId(false),
+      schemaVersion: 1,
+      isDemo: false,
+      createdAt: iso,
+      updatedAt: iso,
+      startedAt: null,
+      completedAt: null,
+      status: 'in_progress',
+      consent: null,
+      currentNodeId: 'prologue',
+      nodeEnteredAt: now,
+      answers: {},
+      branch: {},
+    };
+    set({ session, preview: {} });
+    await saveSessionSafe(session);
+    return session;
+  },
+
+  giveConsent: async (accept: boolean) => {
+    const session = get().session;
+    if (!session || session.isDemo) return;
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    let updated: GameSession;
+    if (accept) {
+      updated = {
+        ...session,
+        consent: true,
+        status: 'in_progress',
+        startedAt: session.startedAt ?? iso,
+        currentNodeId: STORY_START_NODE_ID,
+        nodeEnteredAt: now,
+        updatedAt: iso,
+      };
+    } else {
+      updated = {
+        ...session,
+        consent: false,
+        status: 'declined',
+        updatedAt: iso,
+        nodeEnteredAt: now,
+      };
+    }
+    set({ session: updated, preview: {} });
+    await saveSessionSafe(updated);
+  },
+
+  answerQuestion: async (questionId, payload) => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress') return null;
+    const node = getStoryNode(session.currentNodeId);
+    if (!node || node.questionId !== questionId) return null;
+    if (session.answers[questionId]) return session.answers[questionId] ?? null;
+    getQuestion(questionId);
+    const nextNodeId = getNextNodeId(node);
+    if (!nextNodeId) throw new Error(`剧情节点 ${node.id} 缺少下一节点。`);
+
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    const responseTimeMs = Math.min(Math.max(0, now - (session.nodeEnteredAt || now)), MAX_RESPONSE_TIME_MS);
+
+    const built = createAnswerForQuestion({
+      sessionId: session.id,
+      questionId,
+      payload,
+      branchBefore: session.branch,
+      answeredAt: iso,
+      responseTimeMs,
+    });
+
+    const updated: GameSession = {
+      ...session,
+      answers: { ...session.answers, [questionId]: built.answer },
+      branch: built.branchAfter,
+      currentNodeId: nextNodeId,
+      nodeEnteredAt: now,
+      updatedAt: iso,
+    };
+
+    const response = createResponseRecord({
+      session: updated,
+      questionId,
+      answer: built.answer,
+      branch: built.branchAfter,
+      totalElapsedMs: computeTotalElapsed(session, now),
+    });
+
+    set({ session: updated, preview: {} });
+    try {
+      await surveyService.saveResponse(response);
+      await saveSessionSafe(updated);
+    } catch (error) {
+      console.error('[CELL-01] 保存作答记录失败', error);
+    }
+    return built.answer;
+  },
+
+  advance: async () => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress') return;
+    const node = getStoryNode(session.currentNodeId);
+    if (!node) return;
+    if (node.kind === 'interaction' || node.kind === 'prologue') return;
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    const next = getNextNodeId(node);
+
+    if (!next || next === COMPLETE_NODE_ID) {
+      const completed: GameSession = {
+        ...session,
+        status: 'completed',
+        completedAt: iso,
+        updatedAt: iso,
+        nodeEnteredAt: now,
+      };
+      set({ session: completed, lastCompletedSession: completed, preview: {} });
+      await saveSessionSafe(completed);
+      return;
+    }
+
+    if (!STORY_NODE_MAP[next]) {
+      console.error(`[CELL-01] 未知剧情节点：${next}`);
+      return;
+    }
+
+    const updated: GameSession = {
+      ...session,
+      currentNodeId: next,
+      nodeEnteredAt: now,
+      updatedAt: iso,
+    };
+    set({ session: updated, preview: {} });
+    await saveSessionSafe(updated);
+  },
+
+  setPreview: (patch) => set((state) => ({ preview: { ...state.preview, ...patch } })),
+  resetPreview: () => set({ preview: {} }),
+
+  updateSettings: (patch) => {
+    const merged = { ...get().settings, ...patch };
+    persistSettings(merged);
+    set({ settings: merged });
+  },
+
+  submitFollowUp: async (sessionId, payload) => {
+    const current = get().session?.id === sessionId ? get().session : null;
+    const target = current ?? (await surveyService.getSession(sessionId));
+    if (!target) return null;
+    const now = new Date().toISOString();
+    const updated: GameSession = {
+      ...target,
+      followUp: {
+        willing: payload.willing,
+        feedback: payload.feedback.trim().slice(0, 1000),
+        submittedAt: now,
+      },
+      updatedAt: now,
+    };
+    if (get().session?.id === sessionId) set({ session: updated });
+    const last = get().lastCompletedSession;
+    if (last?.id === sessionId) set({ lastCompletedSession: updated });
+    if (updated.isDemo) return updated;
+    await saveSessionSafe(updated);
+    return updated;
+  },
+
+  loadSession: async (sessionId) => surveyService.getSession(sessionId),
+
+  refreshLastCompleted: async () => {
+    const sessions = await surveyService.listSessions();
+    const completed = sessions
+      .filter((s) => s.status === 'completed')
+      .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
+    set({ lastCompletedSession: completed[0] ?? null });
+  },
+}));
