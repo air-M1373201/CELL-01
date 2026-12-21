@@ -156,6 +156,30 @@ describe('研究人员导出', () => {
     s.followUp!.feedback = '=1+1';
     expect(records(sessionsToCsv([s]))[0].followup_feedback).toBe("'=1+1");
   });
+
+  it('导出访谈联系方式与同意时间，并防止公式注入', () => {
+    const s = structuredClone(sessions[0]);
+    const contactAt = '2026-05-06T10:30:00.000Z';
+    s.followUp!.contact = 'helper@example.invalid';
+    s.followUp!.contactAt = contactAt;
+    const sessionRow = records(sessionsToCsv([s]))[0];
+    expect(sessionRow).toMatchObject({
+      followup_willing: s.followUp!.willing, followup_contact: 'helper@example.invalid',
+      followup_contact_at: contactAt,
+    });
+    const participantRow = records(participantsToCsv([s]))[0];
+    expect(participantRow).toMatchObject({
+      followup_contact: 'helper@example.invalid', followup_contact_at: contactAt, interview_contact_at: contactAt,
+    });
+    expect(records(sessionsToCsv([sessions[0]]))[0]).toMatchObject({ followup_contact: '', followup_contact_at: '' });
+    expect(records(participantsToCsv([sessions[0]]))[0]).toMatchObject({ followup_contact: '', interview_contact_at: '' });
+
+    const injected = structuredClone(sessions[0]);
+    injected.followUp!.contact = '=HYPERLINK("https://example.invalid")';
+    expect(records(sessionsToCsv([injected]))[0].followup_contact).toBe("'=HYPERLINK(\"https://example.invalid\")");
+    expect(csvEscape('+123')).toBe("'+123");
+    expect(csvEscape('@SUM(A1)')).toBe("'@SUM(A1)");
+  });
 });
 
 describe('时长与时间戳', () => {

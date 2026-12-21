@@ -63,8 +63,8 @@ export function ConsentPanel(): JSX.Element {
     { icon: 'database', title: '数据存储', text: storageNotice },
     {
       icon: 'shield',
-      title: '匿名记录',
-      text: '用随机编号记录选择、作答时间和阅读记录，供 iGEM 团队统计分析。无需姓名、学校或联系方式。',
+      title: '记录方式',
+      text: '用随机生成的任务编号记录选择、作答时间和阅读记录，供 iGEM 团队统计分析。主线不要求填写姓名、学校或联系方式；仅当你愿意参加访谈并勾选知情同意后，才可选择留下一种联系方式用于访谈联络。',
     },
     {
       icon: 'handshake',

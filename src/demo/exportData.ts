@@ -33,7 +33,7 @@ export function hasLetter(s: GameSession) {
   return !s.answers.Q09?.skipped && !!s.answers.Q09?.answerText.trim();
 }
 
-const metadata = ['会话编号', '匿名任务编号', '活动编号', '活动名称', '题本版本', '答卷状态', '复核状态',
+const metadata = ['会话编号', '任务编号', '活动编号', '活动名称', '题本版本', '答卷状态', '复核状态',
   '复核原因', '已收藏', '标签', '研究备注'];
 
 function perSession(s: GameSession, w: Workspace) {

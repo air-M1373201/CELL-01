@@ -226,7 +226,7 @@ export function computeAdminStats(allSessions: GameSession[], filter: AdminFilte
   }) : [];
   const followUps = completed.flatMap(s => s.followUp ? [{
     participantId: s.participantId, willing: s.followUp.willing, feedback: s.followUp.feedback,
-    submittedAt: s.followUp.submittedAt,
+    submittedAt: s.followUp.submittedAt, contact: s.followUp.contact ?? '', contactAt: s.followUp.contactAt ?? '',
   }] : []).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
   const followUp = {
     willingSubmitted: followUps.filter(f => f.willing).length,
@@ -234,6 +234,7 @@ export function computeAdminStats(allSessions: GameSession[], filter: AdminFilte
     willingYes: followUps.filter(f => f.willing === 'yes').length,
     willingUnsure: followUps.filter(f => f.willing === 'unsure').length,
     willingNo: followUps.filter(f => f.willing === 'no').length,
+    contactSubmitted: followUps.filter(f => f.contact).length,
     feedbacks: followUps,
   };
   return {

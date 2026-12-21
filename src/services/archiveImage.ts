@@ -1,14 +1,17 @@
+import { SCIENTIST_DIMENSIONS, getScientist } from '../data/scientists';
 import type { ArchiveProfile } from '../game/types';
-import { TRUST_OPTIONS, UPGRADE_TOTAL_POINTS } from '../data/questions';
 import { downloadBlob } from './exportCsv';
 
 const CARD_WIDTH = 1080;
-const CARD_HEIGHT = 2220;
+const CARD_HEIGHT = 1680;
 const PAD_X = 80;
 const CONTENT_W = CARD_WIDTH - PAD_X * 2;
 
 const SANS = '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif';
 const DISPLAY = 'Orbitron, "Noto Sans SC", "Microsoft YaHei", sans-serif';
+const CYAN = '#00D9FF';
+const AMBER = '#FFB454';
+const FROST = '#E6F1FF';
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const out: string[] = [];
@@ -40,14 +43,40 @@ function drawCorner(ctx: CanvasRenderingContext2D, x: number, y: number, dx: num
   ctx.stroke();
 }
 
-export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
+function drawCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, w: number, h: number, focus: string): void {
+  const iw = image.naturalWidth || image.width;
+  const ih = image.naturalHeight || image.height;
+  if (!iw || !ih) return;
+  const [fxRaw, fyRaw] = focus.split(' ').map((part) => parseFloat(part) / 100);
+  const fx = Number.isFinite(fxRaw) ? fxRaw : 0.5;
+  const fy = Number.isFinite(fyRaw) ? fyRaw : 0.2;
+  const scale = Math.max(w / iw, h / ih);
+  const sw = Math.min(iw, w / scale);
+  const sh = Math.min(ih, h / scale);
+  const sx = Math.max(0, Math.min(iw - sw, iw * fx - sw / 2));
+  const sy = Math.max(0, Math.min(ih - sh, ih * fy - sh / 2));
+  ctx.drawImage(image, sx, sy, sw, sh, x, y, w, h);
+}
+
+function formatCompletedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '未记录';
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+export function drawArchiveCard(profile: ArchiveProfile, portrait: HTMLImageElement | null = null): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = CARD_WIDTH;
   canvas.height = CARD_HEIGHT;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('此浏览器暂不支持生成档案图片。');
+  if (!ctx) throw new Error('此浏览器暂不支持生成结果图片。');
 
-  // 背景
+  const match = profile.scientistMatch;
+  const scientist = getScientist(match.scientistId);
+
+  // Background
   const bg = ctx.createLinearGradient(0, 0, CARD_WIDTH, CARD_HEIGHT);
   bg.addColorStop(0, '#061120');
   bg.addColorStop(0.5, '#0A1A30');
@@ -55,14 +84,13 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  const glow = ctx.createRadialGradient(CARD_WIDTH / 2, 120, 20, CARD_WIDTH / 2, 120, 640);
-  glow.addColorStop(0, 'rgba(0, 217, 255, 0.22)');
+  const glow = ctx.createRadialGradient(CARD_WIDTH * 0.34, 360, 30, CARD_WIDTH * 0.34, 360, 620);
+  glow.addColorStop(0, 'rgba(0, 217, 255, 0.20)');
   glow.addColorStop(1, 'rgba(0, 217, 255, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, CARD_WIDTH, 760);
+  ctx.fillRect(0, 0, CARD_WIDTH, 900);
 
-  // 网格
-  ctx.strokeStyle = 'rgba(0, 217, 255, 0.06)';
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.055)';
   ctx.lineWidth = 1;
   for (let x = 0; x <= CARD_WIDTH; x += 54) {
     ctx.beginPath();
@@ -77,7 +105,6 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // 外框与角标
   ctx.strokeStyle = 'rgba(0, 217, 255, 0.35)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(34.5, 34.5, CARD_WIDTH - 69, CARD_HEIGHT - 69);
@@ -89,182 +116,337 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   drawCorner(ctx, CARD_WIDTH - 34, CARD_HEIGHT - 34, -1, -1);
 
   ctx.textBaseline = 'alphabetic';
-  let y = 112;
+  ctx.textAlign = 'left';
 
-  // 页眉
+  // Header
   ctx.fillStyle = 'rgba(0, 217, 255, 0.82)';
-  ctx.font = `600 20px ${DISPLAY}`;
-  ctx.fillText('ARCHIVE // CELL-01 · iGEM 虚构科研模拟', PAD_X, y);
-  y += 84;
-
-  ctx.shadowColor = 'rgba(0, 217, 255, 0.7)';
-  ctx.shadowBlur = 28;
-  ctx.fillStyle = '#E6F1FF';
-  ctx.font = `700 74px ${DISPLAY}`;
-  ctx.fillText('CELL-01', PAD_X, y);
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = 'transparent';
-  const brandWidth = ctx.measureText('CELL-01').width;
-  ctx.fillStyle = 'rgba(0, 217, 255, 0.85)';
-  ctx.font = `600 22px ${SANS}`;
-  ctx.fillText('人机科研协作档案', PAD_X + brandWidth + 28, y - 32);
-  ctx.fillStyle = 'rgba(230, 241, 255, 0.45)';
-  ctx.font = `500 16px ${DISPLAY}`;
-  ctx.fillText('HUMAN–AI RESEARCH COLLABORATION ARCHIVE', PAD_X + brandWidth + 28, y - 6);
-
-  y += 26;
+  ctx.font = `600 19px ${DISPLAY}`;
+  ctx.fillText('RESEARCH STYLE // CELL-01 · 科研风格结果', PAD_X, 112);
   ctx.strokeStyle = 'rgba(0, 217, 255, 0.4)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(PAD_X, y);
-  ctx.lineTo(CARD_WIDTH - PAD_X, y);
+  ctx.moveTo(PAD_X, 140);
+  ctx.lineTo(CARD_WIDTH - PAD_X, 140);
   ctx.stroke();
-  y += 46;
 
-  // 基础信息
-  const completedDate = (() => {
-    const d = new Date(profile.completedAt);
-    if (Number.isNaN(d.getTime())) return '未记录';
-    return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  })();
-  const info = [
-    { label: '研究方向', value: profile.direction?.title ?? '未记录' },
-    { label: '主线进度', value: `${profile.answeredCount}/${profile.totalQuestions}` },
-    { label: '完成时间', value: completedDate },
-  ];
-  const colW = CONTENT_W / 3;
-  info.forEach((item, i) => {
-    const x = PAD_X + colW * i;
-    ctx.fillStyle = 'rgba(230, 241, 255, 0.45)';
-    ctx.font = `500 17px ${SANS}`;
-    ctx.fillText(item.label, x, y);
-    ctx.fillStyle = '#E6F1FF';
-    ctx.font = `600 24px ${SANS}`;
-    ctx.fillText(item.value, x, y + 36);
-  });
-  y += 82;
-
-  const drawSection = (title: string, lines: string[]): void => {
-    ctx.fillStyle = 'rgba(0, 217, 255, 0.78)';
-    ctx.font = `600 17px ${SANS}`;
-    ctx.fillText(title, PAD_X, y);
-    y += 10;
-    ctx.strokeStyle = 'rgba(0, 217, 255, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD_X, y);
-    ctx.lineTo(PAD_X + 44, y);
-    ctx.stroke();
-    y += 26;
-    ctx.fillStyle = 'rgba(230, 241, 255, 0.88)';
-    ctx.font = `500 21px ${SANS}`;
-    for (const line of lines.flatMap((text) => wrapText(ctx, text, CONTENT_W))) {
-      ctx.fillText(line, PAD_X, y);
-      y += 34;
-    }
-    y += 22;
-  };
-
-  ctx.font = `500 21px ${SANS}`;
-  const review = wrapText(ctx, profile.review, CONTENT_W - 48);
-  const boxHeight = 140 + review.length * 33;
-  ctx.fillStyle = 'rgba(0, 217, 255, 0.06)';
-  ctx.fillRect(PAD_X, y - 30, CONTENT_W, boxHeight);
-  ctx.strokeStyle = 'rgba(0, 217, 255, 0.38)';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(PAD_X + 0.5, y - 29.5, CONTENT_W - 1, boxHeight - 1);
-  ctx.fillStyle = 'rgba(0, 217, 255, 0.8)';
-  ctx.font = `600 16px ${SANS}`;
-  ctx.fillText('REVIEW // 这次你怎样与我合作', PAD_X + 24, y);
-  ctx.fillStyle = '#E6F1FF';
-  ctx.font = `700 42px ${SANS}`;
-  ctx.fillText('我的协作选择', PAD_X + 24, y + 56);
-  ctx.fillStyle = 'rgba(230, 241, 255, 0.84)';
-  ctx.font = `500 21px ${SANS}`;
-  review.forEach((line, i) => ctx.fillText(line, PAD_X + 24, y + 96 + i * 33));
-  y += boxHeight + 12;
-
-  drawSection('01 · 研究方向', [
-    `${profile.direction?.title ?? '未记录'}　${profile.direction?.invitation ?? ''}`,
-    `共同课题　${profile.researchTopic}`,
-    profile.direction?.outlook ?? '',
-  ]);
-  drawSection('02 · 能力期待', [`最高项　${profile.topUpgradeLabels.join('、') || '未记录'}`]);
-  const barWidth = CONTENT_W - 260;
-  for (const item of profile.upgradeAllocation) {
-    ctx.fillStyle = '#E6F1FF';
-    ctx.fillText(item.label, PAD_X, y);
-    ctx.fillText(`${item.points} / ${UPGRADE_TOTAL_POINTS} 点`, PAD_X + CONTENT_W - 80, y);
-    ctx.fillStyle = 'rgba(0, 217, 255, 0.13)';
-    ctx.fillRect(PAD_X + 145, y - 13, barWidth, 9);
-    ctx.fillStyle = '#00D9FF';
-    ctx.fillRect(PAD_X + 145, y - 13, (item.points / UPGRADE_TOTAL_POINTS) * barWidth, 9);
-    y += 37;
+  // Portrait (4:5 frame)
+  const px = PAD_X;
+  const py = 184;
+  const pw = 350;
+  const ph = 438;
+  ctx.fillStyle = '#071226';
+  ctx.fillRect(px, py, pw, ph);
+  if (portrait) drawCover(ctx, portrait, px, py, pw, ph, scientist.portrait.position);
+  else {
+    ctx.fillStyle = 'rgba(0, 217, 255, 0.12)';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.fillStyle = FROST;
+    ctx.font = `700 120px ${SANS}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(Array.from(scientist.name)[0], px + pw / 2, py + ph / 2 + 30);
+    ctx.textAlign = 'left';
   }
-  y += 15;
-  drawSection('03 · 两份协议', [
-    `理想能力　${profile.idealCapabilityLabel}`,
-    `初次授权　${profile.initialProtocolLabel}　→　再次授权　${profile.finalProtocolLabel}（${profile.permissionChange}）`,
-    profile.permissionComparison,
-  ]);
-  drawSection('04 · 信息关注点', [
-    `研究顾虑　${profile.concernLabels.join('、') || '未记录'}`,
-    `先问的问题　${profile.reportQuestion}`,
-  ]);
-  drawSection('05 · 两条建议（不分先后）', [profile.safeguardLabels.join('　/　') || '未记录']);
-  drawSection('06 · 三次信心判断', [profile.trustTrend]);
+  const shade = ctx.createLinearGradient(0, py + ph * 0.55, 0, py + ph);
+  shade.addColorStop(0, 'rgba(5, 11, 22, 0)');
+  shade.addColorStop(1, 'rgba(5, 11, 22, 0.72)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.95)';
+  ctx.lineWidth = 3;
+  drawCorner(ctx, px, py, 1, 1);
+  drawCorner(ctx, px + pw, py + ph, -1, -1);
 
-  // Unknown responses sit outside the scale and break both adjacent segments.
-  const left = PAD_X + 180;
-  const right = CARD_WIDTH - PAD_X - 105;
-  const rowY = (score: number) => y + (5 - score) * 40;
+  // Portrait credit
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.48)';
+  ctx.font = `400 15px ${SANS}`;
+  const creditLines = [
+    ...wrapText(ctx, `肖像：${scientist.portrait.author} · ${scientist.portrait.license}`, pw),
+    ...wrapText(ctx, `${scientist.portrait.sourceLabel}（${scientist.portrait.note}）`, pw),
+  ].slice(0, 4);
+  creditLines.forEach((line, i) => ctx.fillText(line, px, py + ph + 30 + i * 23));
+
+  // Identity
+  const ix = 476;
+  const iw = CARD_WIDTH - PAD_X - ix;
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.72)';
+  ctx.font = `600 16px ${DISPLAY}`;
+  ctx.fillText('MATCHED SCIENTIST // 你的科研风格', ix, 218);
+
+  ctx.shadowColor = 'rgba(0, 217, 255, 0.55)';
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = FROST;
+  ctx.font = `700 72px ${SANS}`;
+  ctx.fillText(match.name, ix, 302);
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  const nameWidth = ctx.measureText(match.name).width;
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.62)';
+  ctx.font = `500 23px ${SANS}`;
+  ctx.fillText(match.title, ix + nameWidth + 16, 298);
+
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.45)';
   ctx.font = `500 19px ${SANS}`;
-  for (const option of TRUST_OPTIONS) {
-    if (option.score === null) continue;
-    const lineY = rowY(option.score);
-    ctx.fillStyle = 'rgba(230, 241, 255, 0.7)';
-    ctx.fillText(option.label, PAD_X, lineY + 6);
-    ctx.fillStyle = 'rgba(230, 241, 255, 0.16)';
-    ctx.fillRect(left, lineY, right - left, 1);
+  ctx.fillText('科研风格', ix, 372);
+  const labelWidth = ctx.measureText('科研风格').width;
+  ctx.fillStyle = CYAN;
+  ctx.font = `700 31px ${SANS}`;
+  ctx.fillText(match.styleTag, ix + labelWidth + 18, 372);
+
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.24)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ix, 404);
+  ctx.lineTo(ix + iw, 404);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.86)';
+  ctx.font = `500 20px ${SANS}`;
+  const descLines = wrapText(ctx, match.description, iw);
+  let descY = 446;
+  for (const line of descLines) {
+    ctx.fillText(line, ix, descY);
+    descY += 35;
   }
-  const points = profile.trustPoints.map((point, i) => ({
-    ...point, x: left + (right - left) * i / 2, y: point.score === null ? y + 195 : rowY(point.score),
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.48)';
+  ctx.font = `400 15px ${SANS}`;
+  ctx.fillText('匹配结果仅为趣味性反馈，不属于科学人格测评。', ix, descY + 8);
+
+  // Divider between identity and charts
+  const dividerY = 742;
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(PAD_X, dividerY);
+  ctx.lineTo(CARD_WIDTH - PAD_X, dividerY);
+  ctx.stroke();
+
+  // 01 Radar: user's own normalized scores, labels only
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.82)';
+  ctx.font = `600 18px ${SANS}`;
+  ctx.fillText('01 // 六维作答蛛网图', PAD_X, 792);
+
+  const cx = 280;
+  const cy = 1000;
+  const radius = 132;
+  const radarPoints = SCIENTIST_DIMENSIONS.map((dim, i) => {
+    const angle = -Math.PI / 2 + (Math.PI * 2 * i) / 6;
+    const value = match.dimensions.find((item) => item.id === dim.id)?.score ?? 0;
+    const r = Math.max(0, Math.min(1, value)) * radius;
+    return {
+      dim, angle,
+      x: cx + Math.cos(angle) * r,
+      y: cy + Math.sin(angle) * r,
+      ax: cx + Math.cos(angle) * radius,
+      ay: cy + Math.sin(angle) * radius,
+    };
+  });
+  for (let ring = 1; ring <= 4; ring += 1) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i += 1) {
+      const angle = -Math.PI / 2 + (Math.PI * 2 * i) / 6;
+      const x = cx + Math.cos(angle) * radius * (ring / 4);
+      const y = cy + Math.sin(angle) * radius * (ring / 4);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = `rgba(0, 217, 255, ${ring === 4 ? 0.28 : 0.14})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  for (const point of radarPoints) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(point.ax, point.ay);
+    ctx.strokeStyle = 'rgba(0, 217, 255, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  radarPoints.forEach((point, i) => {
+    if (i === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.22)';
+  ctx.fill();
+  ctx.strokeStyle = CYAN;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  for (const point of radarPoints) {
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = CYAN;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(5, 11, 22, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.font = `500 17px ${SANS}`;
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.84)';
+  radarPoints.forEach((point, i) => {
+    const labelRadius = radius + 34;
+    const lx = cx + Math.cos(point.angle) * labelRadius;
+    const ly = cy + Math.sin(point.angle) * labelRadius;
+    ctx.textAlign = i === 0 || i === 3 ? 'center' : i < 3 ? 'left' : 'right';
+    const dy = i === 0 ? -4 : i === 3 ? 12 : 5;
+    ctx.fillText(point.dim.label, lx, ly + dy);
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.42)';
+  ctx.font = `400 14px ${SANS}`;
+  ctx.fillText('按本次作答归一化绘制，不显示具体分数', cx, 1212);
+  ctx.textAlign = 'left';
+
+  // 02 Trust trajectory: three confidence points + a separate authorization node
+  const tx = 520;
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.82)';
+  ctx.font = `600 18px ${SANS}`;
+  ctx.fillText('02 // 信任变化轨迹', tx, 792);
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.42)';
+  ctx.font = `400 13.5px ${SANS}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('前三点：信心 1–5 · 右侧：再次授权', CARD_WIDTH - PAD_X, 792);
+  ctx.textAlign = 'left';
+
+  const plotTop = 858;
+  const plotBottom = 1048;
+  const plotLeft = 552;
+  const plotRight = 824;
+  const authBoxX = 892;
+  const authBoxW = CARD_WIDTH - PAD_X - authBoxX;
+  const authX = authBoxX + authBoxW / 2;
+  const rowY = (score: number) => plotTop + ((5 - score) * (plotBottom - plotTop)) / 4;
+  ctx.font = `500 15px ${SANS}`;
+  for (let score = 5; score >= 1; score -= 1) {
+    const lineY = rowY(score);
+    ctx.fillStyle = 'rgba(230, 241, 255, 0.16)';
+    ctx.fillRect(plotLeft, lineY, plotRight - plotLeft, 1);
+    ctx.fillStyle = 'rgba(230, 241, 255, 0.55)';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(score), plotLeft - 14, lineY + 5);
+    ctx.textAlign = 'left';
+  }
+  // Separate amber track for the fourth node so it never reads as a confidence score.
+  ctx.fillStyle = 'rgba(255, 180, 84, 0.035)';
+  ctx.fillRect(authBoxX, plotTop - 14, authBoxW, plotBottom - plotTop + 28);
+  ctx.strokeStyle = 'rgba(255, 180, 84, 0.24)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(authBoxX + 0.5, plotTop - 13.5, authBoxW - 1, plotBottom - plotTop + 27);
+  for (let ly = plotTop; ly <= plotBottom + 2; ly += 9) {
+    ctx.beginPath();
+    ctx.moveTo(authX, ly);
+    ctx.lineTo(authX, ly + 4);
+    ctx.strokeStyle = 'rgba(255, 180, 84, 0.16)';
+    ctx.stroke();
+  }
+
+  const nodes = profile.trustPoints.map((point, i) => ({
+    ...point,
+    x: plotLeft + ((plotRight - plotLeft) * i) / 2,
+    y: point.score === null ? plotBottom + 18 : rowY(point.score),
   }));
   ctx.textAlign = 'center';
-  points.forEach((point, i) => {
-    const previous = points[i - 1];
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#00D9FF';
+  nodes.forEach((point, i) => {
+    const previous = nodes[i - 1];
     if (previous && previous.score !== null && point.score !== null) {
       ctx.beginPath();
       ctx.moveTo(previous.x, previous.y);
       ctx.lineTo(point.x, point.y);
+      ctx.strokeStyle = CYAN;
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
     ctx.beginPath();
     ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
+    ctx.strokeStyle = CYAN;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
-    ctx.fillStyle = '#00D9FF';
-    if (point.score !== null) ctx.fill();
-    ctx.fillText(point.trustLabel, point.x, y + 262);
-    ctx.fillStyle = '#E6F1FF';
-    ctx.fillText(point.label, point.x, y + 231);
+    if (point.score !== null) {
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = CYAN;
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(230, 241, 255, 0.5)';
+    ctx.font = `400 14px ${SANS}`;
+    ctx.fillText(point.label, point.x, 1084);
+    ctx.fillStyle = FROST;
+    ctx.font = `500 14px ${SANS}`;
+    ctx.fillText(point.trustLabel, point.x, 1112);
   });
-  ctx.textAlign = 'left';
-  y += 325;
-  drawSection('CELL-01 结束语', [profile.closingMessage]);
 
-  // 页脚
-  const footerY = CARD_HEIGHT - 96;
+  const authY = (plotTop + plotBottom) / 2;
+  ctx.beginPath();
+  ctx.moveTo(authX, authY - 10);
+  ctx.lineTo(authX + 10, authY);
+  ctx.lineTo(authX, authY + 10);
+  ctx.lineTo(authX - 10, authY);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 180, 84, 0.18)';
+  ctx.fill();
+  ctx.strokeStyle = AMBER;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(authX, authY, 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = AMBER;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 180, 84, 0.85)';
+  ctx.font = `400 14px ${SANS}`;
+  ctx.fillText('再次授权', authX, 1084);
+  ctx.fillStyle = FROST;
+  ctx.font = `500 14px ${SANS}`;
+  ctx.fillText(profile.finalProtocolLabel, authX, 1112);
+  ctx.textAlign = 'left';
+
+  // Summary lines
+  ctx.fillStyle = FROST;
+  ctx.font = `600 22px ${SANS}`;
+  ctx.fillText(profile.trustTrend, PAD_X, 1250);
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.55)';
+  ctx.font = `400 17px ${SANS}`;
+  const authNote = `再次授权：${profile.initialProtocolLabel} → ${profile.finalProtocolLabel}（${profile.permissionChange}）。前三个节点是三次信心判断；最右侧节点是随后重新签署的授权范围，单独标记，不按信心刻度绘制。`;
+  wrapText(ctx, authNote, CONTENT_W).slice(0, 2).forEach((line, i) => ctx.fillText(line, PAD_X, 1292 + i * 27));
+
+  // Meta
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(PAD_X, 1372);
+  ctx.lineTo(CARD_WIDTH - PAD_X, 1372);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.55)';
+  ctx.font = `500 16px ${SANS}`;
+  ctx.fillText(`研究方向　${profile.direction?.title ?? '未记录'}`, PAD_X, 1408);
+  ctx.textAlign = 'right';
+  ctx.fillText(`任务编号　${profile.participantId}`, CARD_WIDTH - PAD_X, 1408);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.45)';
+  ctx.font = `400 15px ${SANS}`;
+  ctx.fillText(`共同课题　${profile.researchTopic}　·　完成于 ${formatCompletedAt(profile.completedAt)}`, PAD_X, 1438);
+
+  // Closing signature
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.78)';
+  ctx.font = `500 20px ${SANS}`;
+  ctx.fillText('这次研究到这里。下次，我们带着新的问题再见。 —— CELL-01', PAD_X, 1494);
+
+  // Footer
+  const footerY = CARD_HEIGHT - 92;
   ctx.strokeStyle = 'rgba(0, 217, 255, 0.3)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(PAD_X, footerY - 30);
-  ctx.lineTo(CARD_WIDTH - PAD_X, footerY - 30);
+  ctx.moveTo(PAD_X, footerY - 34);
+  ctx.lineTo(CARD_WIDTH - PAD_X, footerY - 34);
   ctx.stroke();
   ctx.fillStyle = 'rgba(230, 241, 255, 0.5)';
-  ctx.font = `400 17px ${SANS}`;
-  ctx.fillText('本档案仅回顾这次合作中的选择。所有实验与预测均为虚构科研模拟。', PAD_X, footerY);
+  ctx.font = `400 16px ${SANS}`;
+  ctx.fillText('匹配结果仅为趣味性反馈，不属于科学人格测评。本次体验中的实验、预测与事件均为虚构科研模拟。', PAD_X, footerY);
   ctx.fillStyle = 'rgba(0, 217, 255, 0.65)';
   ctx.font = `600 16px ${DISPLAY}`;
   ctx.fillText('CELL-01 · iGEM', PAD_X, footerY + 30);
@@ -275,8 +457,32 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   return canvas;
 }
 
+function loadPortraitImage(file: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (typeof Image === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const image = new Image();
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(value);
+    };
+    image.onload = () => finish(image);
+    image.onerror = () => finish(null);
+    image.src = `${import.meta.env.BASE_URL}assets/scientists/${file}`;
+    timer = setTimeout(() => finish(null), 2500);
+  });
+}
+
 export async function downloadArchiveImage(profile: ArchiveProfile, stamp: string): Promise<boolean> {
-  const canvas = drawArchiveCard(profile);
+  const scientist = getScientist(profile.scientistMatch.scientistId);
+  const portrait = await loadPortraitImage(scientist.portrait.file);
+  const canvas = drawArchiveCard(profile, portrait);
   const blob = await new Promise<Blob | null>((resolve) => {
     try {
       canvas.toBlob((b) => resolve(b), 'image/png');
@@ -285,7 +491,7 @@ export async function downloadArchiveImage(profile: ArchiveProfile, stamp: strin
     }
   });
   if (!blob) return false;
-  downloadBlob(`CELL-01-archive-${stamp}.png`, blob);
+  downloadBlob(`CELL-01-research-style-${stamp}.png`, blob);
   return true;
 }
 

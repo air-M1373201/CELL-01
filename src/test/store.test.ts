@@ -216,6 +216,60 @@ describe('version 2 survey flow', () => {
     expect(await surveyService.listResponses()).toHaveLength(12);
   });
 
+  it('saves interview contact only after yes and explicit consent, keeps timestamps and clears on withdraw', async () => {
+    await complete();
+    const id = session().id;
+    expect(await store().saveInterviewContact(id, 'early@example.invalid', true)).toBeNull();
+    await store().submitSiteFeedback(id, '反馈内容');
+    await store().submitInterviewWilling(id, 'yes');
+    const willingAt = session().followUp?.willingAt;
+    const feedbackAt = session().followUp?.feedbackAt;
+
+    expect(await store().saveInterviewContact(id, 'no-consent@example.invalid', false)).toBeNull();
+    expect(await store().saveInterviewContact(id, '   ', true)).toBeNull();
+    expect(await store().saveInterviewContact(id, 'a'.repeat(121), true)).toBeNull();
+    expect(session().followUp?.contact).toBeUndefined();
+
+    const saved = await store().saveInterviewContact(id, '  wx:  cell01\n\thelper  ', true);
+    expect(saved?.followUp).toMatchObject({
+      willing: 'yes', feedback: '反馈内容', contact: 'wx: cell01 helper',
+      willingAt, feedbackAt,
+    });
+    expect(saved?.followUp?.contactAt).toBeTruthy();
+    expect(await surveyService.listResponses()).toHaveLength(11);
+
+    const updated = await store().saveInterviewContact(id, 'helper@example.invalid', true);
+    expect(updated?.followUp?.contact).toBe('helper@example.invalid');
+    expect(updated?.followUp?.contactAt).toBeTruthy();
+    expect(updated?.followUp?.willingAt).toBe(willingAt);
+    await store().hydrate();
+    expect(session().followUp?.contact).toBe('helper@example.invalid');
+
+    const cleared = await store().clearInterviewContact(id);
+    expect(cleared?.followUp).toMatchObject({ willing: 'yes', feedback: '反馈内容', willingAt, feedbackAt });
+    expect(cleared?.followUp?.contact).toBeUndefined();
+    expect(cleared?.followUp?.contactAt).toBeUndefined();
+    expect(await store().clearInterviewContact(id)).toBeNull();
+
+    await store().saveInterviewContact(id, 'helper@example.invalid', true);
+    const withdrawn = await store().submitInterviewWilling(id, 'no');
+    expect(withdrawn?.followUp).toMatchObject({ willing: 'no', feedback: '反馈内容' });
+    expect(withdrawn?.followUp?.contact).toBeUndefined();
+    expect(withdrawn?.followUp?.contactAt).toBeUndefined();
+    expect(await store().saveInterviewContact(id, 'later@example.invalid', true)).toBeNull();
+    expect(await surveyService.listResponses()).toHaveLength(11);
+  });
+
+  it('rejects interview contact edits for another session or a demo', async () => {
+    await complete();
+    const id = session().id;
+    await store().submitInterviewWilling(id, 'yes');
+    await begin();
+    expect(await store().saveInterviewContact(id, 'other@example.invalid', true)).toBeNull();
+    expect(await store().clearInterviewContact(id)).toBeNull();
+    expect(await store().saveInterviewContact(session().id, 'in-progress@example.invalid', true)).toBeNull();
+  });
+
   it('does not expose another participant, legacy progress or demos through the cover', async () => {
     await complete();
     const previous = session();

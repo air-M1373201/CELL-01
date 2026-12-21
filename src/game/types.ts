@@ -97,6 +97,26 @@ export interface FollowUpRecord {
   willingAt?: string;
   /** 网站使用体验反馈单独提交的时间 */
   feedbackAt?: string;
+  /** 愿意参加访谈后自愿留下的单一联系方式 */
+  contact?: string;
+  /** 联系方式提交及知情同意的时间 */
+  contactAt?: string;
+}
+
+export type ScientistId =
+  | 'yuan-longping' | 'tu-youyou' | 'qian-xuesen' | 'wu-chien-shiung'
+  | 'einstein' | 'curie' | 'darwin' | 'turing';
+
+export type ResearchStyleDimensionId =
+  | 'application' | 'exploration' | 'evidence' | 'caution' | 'systems' | 'openness';
+
+export interface ScientistMatchResult {
+  scientistId: ScientistId;
+  name: string;
+  title: string;
+  styleTag: string;
+  description: string;
+  dimensions: { id: ResearchStyleDimensionId; label: string; score: number }[];
 }
 
 export interface GameSession {
@@ -195,16 +215,10 @@ export interface ArchiveProfile {
   totalQuestions: number;
   direction: DirectionContent | null;
   researchTopic: string;
-  upgradeAllocation: { id: string; label: string; points: number }[];
-  topUpgradeLabels: string[];
-  idealCapabilityLabel: string;
+  scientistMatch: ScientistMatchResult;
   initialProtocolLabel: string;
   finalProtocolLabel: string;
   permissionChange: string;
-  permissionComparison: string;
-  concernLabels: string[];
-  reportQuestion: string;
-  safeguardLabels: string[];
   trustPoints: {
     stageKey: string;
     label: string;
@@ -213,6 +227,4 @@ export interface ArchiveProfile {
     trustLabel: string;
   }[];
   trustTrend: string;
-  review: string;
-  closingMessage: string;
 }

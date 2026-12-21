@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { STORY_START_NODE_ID, COMPLETE_NODE_ID, getStoryNode, completedQuestions } from '../data/story';
 import { getUnlockedCardIds } from '../data/knowledge';
 import { TOTAL_QUESTIONS } from '../data/chapters';
+import { INTERVIEW_CONTACT_MAX_LENGTH } from '../data/questions';
 import type {
   AnswerRecord, FollowUpRecord, GameSession, GameSettings, KnowledgeId, QuestionId, ResponseRecord, ScenePreview,
 } from './types';
@@ -68,6 +69,8 @@ export interface GameStore {
   updateSettings: (patch: Partial<GameSettings>) => void;
   submitInterviewWilling: (sessionId: string, willing: FollowUpRecord['willing']) => Promise<GameSession | null>;
   submitSiteFeedback: (sessionId: string, feedback: string) => Promise<GameSession | null>;
+  saveInterviewContact: (sessionId: string, contact: string, consented: boolean) => Promise<GameSession | null>;
+  clearInterviewContact: (sessionId: string) => Promise<GameSession | null>;
   loadSession: (sessionId: string) => Promise<GameSession | null>;
   refreshLastCompleted: () => Promise<void>;
   forgetParticipant: () => void;
@@ -171,13 +174,21 @@ export const useGameStore = create<GameStore>((set, get) => {
     });
   }
 
-  function followUp(id: string, patch: Pick<Partial<FollowUpRecord>, 'willing' | 'feedback'>) {
+  function followUp(id: string, patch: { willing?: FollowUpRecord['willing']; feedback?: string }) {
     return editCurrent(async (task) => {
       if (task.id !== id || task.status !== 'completed') return null;
       const now = new Date().toISOString();
+      const base: FollowUpRecord = task.followUp ?? { willing: '', feedback: '', submittedAt: now };
+      const willing = patch.willing ?? base.willing;
+      // Withdrawing interview willingness also withdraws the previously saved contact.
+      const keepContact = willing === 'yes' && base.willing === 'yes' && Boolean(base.contact);
       const followUp: FollowUpRecord = {
-        willing: '', feedback: '', ...task.followUp, ...patch, submittedAt: now,
-        ...(patch.willing ? { willingAt: now } : { feedbackAt: now }),
+        willing,
+        feedback: patch.feedback ?? base.feedback,
+        submittedAt: now,
+        ...(patch.willing !== undefined ? { willingAt: now } : base.willingAt ? { willingAt: base.willingAt } : {}),
+        ...(patch.feedback !== undefined ? { feedbackAt: now } : base.feedbackAt ? { feedbackAt: base.feedbackAt } : {}),
+        ...(keepContact ? { contact: base.contact, ...(base.contactAt ? { contactAt: base.contactAt } : {}) } : {}),
       };
       const updated = { ...task, followUp, updatedAt: now };
       return await persist(updated) ? updated : null;
@@ -269,6 +280,41 @@ export const useGameStore = create<GameStore>((set, get) => {
       const feedback = text.trim();
       return feedback && feedback.length <= 1000 ? followUp(id, { feedback }) : Promise.resolve(null);
     },
+    saveInterviewContact: (id, rawContact, consented) => {
+      if (!consented) return Promise.resolve(null);
+      const contact = rawContact.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!contact || contact.length > INTERVIEW_CONTACT_MAX_LENGTH) return Promise.resolve(null);
+      return editCurrent(async (task) => {
+        if (task.id !== id || task.status !== 'completed' || task.followUp?.willing !== 'yes') return null;
+        const now = new Date().toISOString();
+        const base: FollowUpRecord = task.followUp ?? { willing: '', feedback: '', submittedAt: now };
+        const followUp: FollowUpRecord = {
+          willing: 'yes',
+          feedback: base.feedback,
+          submittedAt: now,
+          ...(base.willingAt ? { willingAt: base.willingAt } : {}),
+          ...(base.feedbackAt ? { feedbackAt: base.feedbackAt } : {}),
+          contact,
+          contactAt: now,
+        };
+        const updated = { ...task, followUp, updatedAt: now };
+        return await persist(updated) ? updated : null;
+      });
+    },
+    clearInterviewContact: (id) => editCurrent(async (task) => {
+      if (task.id !== id || task.status !== 'completed' || !task.followUp?.contact) return null;
+      const now = new Date().toISOString();
+      const base: FollowUpRecord = task.followUp ?? { willing: '', feedback: '', submittedAt: now };
+      const followUp: FollowUpRecord = {
+        willing: base.willing,
+        feedback: base.feedback,
+        submittedAt: now,
+        ...(base.willingAt ? { willingAt: base.willingAt } : {}),
+        ...(base.feedbackAt ? { feedbackAt: base.feedbackAt } : {}),
+      };
+      const updated = { ...task, followUp, updatedAt: now };
+      return await persist(updated) ? updated : null;
+    }),
 
     setPreview: (patch) => set((state) => ({ preview: { ...state.preview, ...patch } })),
     resetPreview: () => set({ preview: {} }),

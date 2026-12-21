@@ -25,17 +25,17 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'list-checks',
       title: '调研内容',
-      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题，以及 7 张科普卡片和 1 张研究档案卡：它们会随剧情解锁，收入「科普箱」，研究间隙可随时打开重看。预计约 5–8 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
+      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题，以及 7 张科普卡片和 1 张研究档案卡：它们会随剧情解锁，收入「科普箱」，研究间隙可随时打开重看。预计约 5–8 分钟（实际时长因阅读与思考速度而异）。完成后可查看科研风格结果，并自行选择是否参与三项选填内容。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
     },
     {
       icon: 'shield',
-      title: '匿名与自愿',
-      body: '参与完全自愿，可随时退出；开放反馈与后续访谈均为选填。我们不收集姓名、电话号码、学校、精确位置等可识别个人身份的信息；系统仅生成随机匿名编号，记录你的选择、作答时间与耗时。',
+      title: '自愿参与与记录方式',
+      body: '参与完全自愿，可随时退出。主线不要求填写姓名、电话号码、学校、精确位置等身份信息，系统仅以随机生成的任务编号记录选择、作答时间与耗时。信件、体验反馈与后续访谈均为选填；只有你愿意参加访谈并勾选知情同意后，才可选择留下一种联系方式，仅用于访谈联络。请不要在开放文本中填写姓名、学校等个人信息。',
     },
     {
       icon: 'database',
       title: '数据用途与存储',
-      body: '匿名作答仅用于 iGEM 团队调研的统计分析。' + storageNotice,
+      body: '主线作答用于 iGEM 团队调研的统计分析；选填内容与自愿留下的联系方式保存在同一会话记录中，不会出现在分享摘要或结果图片中。' + storageNotice,
     },
     {
       icon: 'info',
@@ -244,7 +244,7 @@ export default function CoverPage(): JSX.Element {
                   }}
                   className="min-h-[56px] sm:min-h-[60px]"
                 >
-                  查看上次协作档案
+                  查看上次科研风格结果
                 </HoloButton>
               )}
             </div>
@@ -265,7 +265,7 @@ export default function CoverPage(): JSX.Element {
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
-                ，可在协作档案中查看或导出。
+                ，可在科研风格结果页查看或导出。
               </p>
             )}
           </section>
@@ -274,7 +274,7 @@ export default function CoverPage(): JSX.Element {
         {/* 底部声明 */}
         <footer className="mt-auto flex flex-col gap-2 border-t border-frost/10 pt-3 text-[11px] text-frost/40 sm:flex-row sm:items-center sm:justify-between">
           <span className="leading-relaxed">
-            虚构科幻科普模拟 · 不执行真实生物实验 · 匿名参与，不收集个人身份信息
+            虚构科幻科普模拟 · 不执行真实生物实验 · 主线不要求填写个人身份信息
           </span>
           <div className="flex shrink-0 items-center gap-4">
             <button

@@ -13,7 +13,8 @@ const RESPONSE_HEADERS = [
 const SESSION_HEADERS = [
   'session_id', 'participant_id', 'is_demo', 'schema_version', 'status', 'consent', 'current_node', 'answered_count',
   'created_at', 'started_at', 'completed_at', 'updated_at', 'branch', 'followup_willing', 'followup_feedback',
-  'option_ids', 'option_labels', 'presentation_orders', 'confidence_unknown', 'answers',
+  'followup_contact', 'followup_contact_at', 'option_ids', 'option_labels', 'presentation_orders', 'confidence_unknown',
+  'answers',
 ] as const;
 
 const PARTICIPANT_HEADERS = [
@@ -21,7 +22,7 @@ const PARTICIPANT_HEADERS = [
   'q02_top_areas', 'q03_1_ideal', 'q03_2_initial', 'q04_concerns', 'q05_first_question', 'q05_report_order',
   'q06_1_trust', 'q06_2_trust', 'q06_3_trust', 'q06_1_score', 'q06_2_score', 'q06_3_score', 'q07_authorization',
   'q08_safeguards', 'q09_letter', 'q09_skipped', 'cards_seen', 'cards_shown', 'cards_opened', 'cards_skipped',
-  'followup_submitted_at', 'interview_at', 'feedback_at',
+  'followup_submitted_at', 'interview_at', 'feedback_at', 'interview_contact_at',
 ] as const;
 
 function list(value: unknown): string {
@@ -78,6 +79,7 @@ function sessionColumns(s: GameSession) {
     s.id, s.participantId, s.isDemo ? 1 : 0, s.schemaVersion ?? 1, s.status, s.consent == null ? '' : Number(s.consent),
     s.currentNodeId, countAnswered(s), s.createdAt, s.startedAt, s.completedAt, s.updatedAt,
     JSON.stringify(s.branch ?? {}), s.followUp?.willing, s.followUp?.feedback,
+    s.followUp?.contact, s.followUp?.contactAt,
     JSON.stringify(Object.fromEntries(answers.map(([id, a]) => [id, a.optionIds]))),
     JSON.stringify(Object.fromEntries(answers.map(([id, a]) => [id, a.optionLabels]))),
     JSON.stringify(orders), answers.filter(([, a]) => a.optionIds.includes('T6')).map(([id]) => id).join('|'),
@@ -107,7 +109,7 @@ export function participantsToCsv(sessions: GameSession[]): string {
       currentAnswer('Q06-3')?.answerData.trustScore, selected('Q07'), selected('Q08'),
       letter?.answerText, letter ? Number(letter.skipped) : '',
       list(s.cardsSeen), list(s.cardsShown), list(s.cardsOpened), list(s.cardsSkipped),
-      s.followUp?.submittedAt, s.followUp?.willingAt, s.followUp?.feedbackAt,
+      s.followUp?.submittedAt, s.followUp?.willingAt, s.followUp?.feedbackAt, s.followUp?.contactAt,
     ];
   });
   return toCsv([...SESSION_HEADERS, ...PARTICIPANT_HEADERS], rows);

@@ -4,7 +4,10 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { buildArchiveProfile, buildArchiveSummaryText } from '../game/resultGenerator';
-import { TRUST_OPTIONS, UPGRADE_TOTAL_POINTS, getQuestion } from '../data/questions';
+import {
+  INTERVIEW_CONTACT_MAX_LENGTH, TRUST_OPTIONS, getQuestion,
+} from '../data/questions';
+import { getScientist, type ScientistProfile } from '../data/scientists';
 import { KNOWLEDGE_CARDS } from '../data/knowledge';
 import { ScienceBoxModal } from '../components/story/StoryOverlays';
 import { STORAGE_KEYS } from '../services/storageKeys';
@@ -12,7 +15,7 @@ import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { BootSequence } from '../components/cover/BootSequence';
 import { SyncStatus } from '../components/ui/SyncStatus';
 import { Icon } from '../components/ui/Icon';
-import { HoloButton, HoloPanel } from '../components/ui/Holo';
+import { HoloButton, HoloPanel, Modal } from '../components/ui/Holo';
 import { useSfx } from '../hooks/useSfx';
 import {
   copyText,
@@ -21,96 +24,310 @@ import {
   formatDuration,
 } from '../services/exportCsv';
 import { downloadArchiveImage } from '../services/archiveImage';
-import type { ArchiveProfile, FollowUpRecord, GameSession } from '../game/types';
+import type { ArchiveProfile, FollowUpRecord, GameSession, ScientistMatchResult } from '../game/types';
 
-/* ───────────────────────── 三次信心判断 ───────────────────────── */
-function TrustCurve({ points }: { points: ArchiveProfile['trustPoints'] }): JSX.Element {
+/* ───────────────────────── 六维蛛网图（用户实际作答得分，不显示数值） ───────────────────────── */
+function DimensionRadar({ dimensions }: { dimensions: ScientistMatchResult['dimensions'] }): JSX.Element {
+  const W = 340;
+  const H = 300;
+  const cx = 170;
+  const cy = 154;
+  const R = 92;
+  const angleOf = (i: number) => -Math.PI / 2 + (Math.PI * 2 * i) / 6;
+  const ringPoints = (ratio: number) => dimensions.map((_, i) => {
+    const angle = angleOf(i);
+    return `${cx + Math.cos(angle) * R * ratio},${cy + Math.sin(angle) * R * ratio}`;
+  }).join(' ');
+  const dataPoints = dimensions.map((dim, i) => {
+    const angle = angleOf(i);
+    const value = Math.max(0, Math.min(1, dim.score));
+    return {
+      id: dim.id,
+      label: dim.label,
+      x: cx + Math.cos(angle) * R * value,
+      y: cy + Math.sin(angle) * R * value,
+    };
+  });
+  const labels = dimensions.map((dim, i) => {
+    const angle = angleOf(i);
+    return {
+      id: dim.id,
+      label: dim.label,
+      x: cx + Math.cos(angle) * (R + 25),
+      y: cy + Math.sin(angle) * (R + 25) + (i === 0 ? -2 : i === 3 ? 8 : 4),
+      anchor: i === 0 || i === 3 ? 'middle' : i < 3 ? 'start' : 'end',
+    } as const;
+  });
+  const aria = `六维作答蛛网图：${dimensions.map((dim) => dim.label).join('、')}。按本次作答得分归一化绘制，不显示具体分数。`;
+
+  return (
+    <svg
+      data-testid="dimension-radar"
+      viewBox={`0 0 ${W} ${H}`}
+      className="h-auto w-full max-w-[320px]"
+      role="img"
+      aria-label={aria}
+    >
+      <defs>
+        <linearGradient id="radar-user-fill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#00D9FF" stopOpacity="0.42" />
+          <stop offset="100%" stopColor="#9D7BFF" stopOpacity="0.22" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75, 1].map((ratio) => (
+        <polygon
+          key={ratio}
+          points={ringPoints(ratio)}
+          fill="none"
+          stroke={ratio === 1 ? 'rgba(0,217,255,0.28)' : 'rgba(0,217,255,0.13)'}
+          strokeWidth={1}
+        />
+      ))}
+      {dimensions.map((dim, i) => {
+        const angle = angleOf(i);
+        return (
+          <line
+            key={dim.id}
+            x1={cx}
+            y1={cy}
+            x2={cx + Math.cos(angle) * R}
+            y2={cy + Math.sin(angle) * R}
+            stroke="rgba(0,217,255,0.16)"
+            strokeWidth={1}
+          />
+        );
+      })}
+      <polygon
+        points={dataPoints.map((point) => `${point.x},${point.y}`).join(' ')}
+        fill="url(#radar-user-fill)"
+        stroke="#00D9FF"
+        strokeWidth={2.2}
+        strokeLinejoin="round"
+      />
+      {dataPoints.map((point) => (
+        <g key={point.id}>
+          <circle cx={point.x} cy={point.y} r={5.5} fill="rgba(0,217,255,0.18)" />
+          <circle cx={point.x} cy={point.y} r={1.7} fill="#C8F7FF" />
+        </g>
+      ))}
+      {labels.map((item) => (
+        <text
+          key={item.id}
+          x={item.x}
+          y={item.y}
+          textAnchor={item.anchor}
+          fontSize="12"
+          fontWeight={500}
+          fill="rgba(230,241,255,0.82)"
+        >
+          {item.label}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+/* ───────────────────────── 精简四节点信任轨迹：三次信心判断 + 一次重新授权 ───────────────────────── */
+function TrustCurve({
+  points,
+  authorization,
+}: {
+  points: ArchiveProfile['trustPoints'];
+  authorization: { initial: string; final: string; change: string };
+}): JSX.Element {
   const W = 680;
-  const H = 258;
-  const left = 82;
-  const right = 64;
-  const top = 20;
-  const bottom = 84;
-  const innerW = W - left - right;
+  const H = 292;
+  const left = 84;
+  const innerW = 550;
+  const top = 22;
+  const bottom = 88;
   const innerH = H - top - bottom;
-  const count = Math.max(1, points.length - 1);
-  const xOf = (i: number) => left + (innerW / count) * i;
+  const xOf = (i: number) => left + (innerW / 3) * i;
   const yOf = (score: number) => top + ((5 - score) / 4) * innerH;
+  const plotBottom = top + innerH;
+  const dividerX = (xOf(2) + xOf(3)) / 2;
+  const authX = xOf(3);
+  const gridEnd = xOf(2) + 28;
+  const authRectX = dividerX + 4;
+  const authRectW = W - 16 - authRectX;
 
   const levels = TRUST_OPTIONS.filter((opt) => opt.score !== null);
-  const geometry = points.map((p, i) => ({
-    ...p,
+  const geometry = points.map((point, i) => ({
+    ...point,
     x: xOf(i),
-    y: p.score === null ? yOf(1) + 24 : yOf(p.score),
+    y: point.score === null ? yOf(1) + 18 : yOf(point.score),
   }));
-
-  const aria = `三次信心判断　${points
-    .map((p) => `${p.label}${p.optionId ? p.trustLabel : '未记录'}`)
-    .join('，')}`;
+  const pointLabel = (point: ArchiveProfile['trustPoints'][number]) => (
+    point.optionId ? (point.optionId === 'T6' ? '无法判断' : point.trustLabel) : '未记录'
+  );
+  const aria = `信任变化轨迹：${points
+    .map((point) => `${point.label}${pointLabel(point)}`)
+    .join('，')}；再次授权：${authorization.final}（${authorization.change}）`;
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={aria}>
-      {/* 水平刻度 */}
-      {[1, 2, 3, 4, 5].map((score) => (
-        <g key={score}>
+      <rect
+        x={authRectX}
+        y={top - 10}
+        width={authRectW}
+        height={innerH + 20}
+        fill="rgba(255,180,84,0.035)"
+        stroke="rgba(255,180,84,0.16)"
+        strokeDasharray="3 4"
+      />
+      {levels.map((level) => (
+        <g key={level.id}>
           <line
-            x1={left}
-            y1={yOf(score)}
-            x2={W - right}
-            y2={yOf(score)}
-            stroke={score === 3 ? 'rgba(230,241,255,0.16)' : 'rgba(230,241,255,0.08)'}
-            strokeDasharray={score === 3 ? '3 4' : undefined}
+            x1={left - 14}
+            y1={yOf(level.score as number)}
+            x2={gridEnd}
+            y2={yOf(level.score as number)}
+            stroke={level.score === 3 ? 'rgba(230,241,255,0.18)' : 'rgba(230,241,255,0.08)'}
+            strokeDasharray={level.score === 3 ? '3 4' : undefined}
           />
-          <text x={left - 10} y={yOf(score) + 3.5} textAnchor="end" fontSize="10" fill="rgba(230,241,255,0.45)">
-            {levels.find((level) => level.score === score)?.label}
+          <text
+            x={left - 22}
+            y={yOf(level.score as number) + 3.4}
+            textAnchor="end"
+            fontSize="9.5"
+            fill="rgba(230,241,255,0.45)"
+          >
+            {level.label}
           </text>
         </g>
       ))}
-      {/* 竖向参考线 */}
-      {geometry.map((p) => (
+      {geometry.map((point) => (
         <line
-          key={`v-${p.stageKey}`}
-          x1={p.x}
+          key={`guide-${point.stageKey}`}
+          x1={point.x}
           y1={top}
-          x2={p.x}
-          y2={H - bottom + 4}
-          stroke="rgba(0,217,255,0.07)"
+          x2={point.x}
+          y2={plotBottom + 4}
+          stroke="rgba(0,217,255,0.08)"
         />
       ))}
+      <line
+        x1={dividerX}
+        y1={top - 4}
+        x2={dividerX}
+        y2={plotBottom + 6}
+        stroke="rgba(255,180,84,0.28)"
+        strokeDasharray="3 4"
+      />
+      <line
+        x1={authX}
+        y1={top}
+        x2={authX}
+        y2={plotBottom + 4}
+        stroke="rgba(255,180,84,0.15)"
+        strokeDasharray="2 4"
+      />
 
-      {/* 折线（遇到「信息不足」时断开） */}
+      {/* 三次信心判断：遇到「信息不足」时断开连线 */}
       {geometry.slice(1).map((curr, idx) => {
         const prev = geometry[idx];
         if (prev.score === null || curr.score === null) return null;
         return (
-          <g key={`seg-${curr.stageKey}`}>
+          <g key={`seg-${curr.stageKey}`} data-confidence-segment="true">
             <line x1={prev.x} y1={prev.y} x2={curr.x} y2={curr.y} stroke="rgba(0,217,255,0.2)" strokeWidth="7" strokeLinecap="round" />
             <line x1={prev.x} y1={prev.y} x2={curr.x} y2={curr.y} stroke="#00D9FF" strokeWidth="2.2" strokeLinecap="round" />
           </g>
         );
       })}
-
-      {/* 数据点 */}
-      {geometry.map((p) => (
-        <g key={p.stageKey}>
-          {p.score === null ? (
-            <circle cx={p.x} cy={p.y} r="6" fill="none" stroke="rgba(230,241,255,0.75)" strokeWidth="1.8" />
+      {geometry.map((point) => (
+        <g key={point.stageKey}>
+          {point.score === null ? (
+            <circle
+              data-missing-trust="true"
+              cx={point.x}
+              cy={point.y}
+              r="6"
+              fill="none"
+              stroke="rgba(230,241,255,0.75)"
+              strokeWidth="1.8"
+            />
           ) : (
             <>
-              <circle cx={p.x} cy={p.y} r="9" fill="rgba(0,217,255,0.16)" />
-              <circle cx={p.x} cy={p.y} r="5" fill="#050B16" stroke="#00D9FF" strokeWidth="2.4" />
-              <circle cx={p.x} cy={p.y} r="1.8" fill="#C8F7FF" />
+              <circle cx={point.x} cy={point.y} r="9" fill="rgba(0,217,255,0.16)" />
+              <circle cx={point.x} cy={point.y} r="5" fill="#050B16" stroke="#00D9FF" strokeWidth="2.4" />
+              <circle cx={point.x} cy={point.y} r="1.8" fill="#C8F7FF" />
             </>
           )}
-          <text x={p.x} y={H - 34} textAnchor="middle" fontSize="11" fill="rgba(230,241,255,0.8)">
-            {p.label}
+          <text x={point.x} y={H - 44} textAnchor="middle" fontSize="11" fill="rgba(230,241,255,0.8)">
+            {point.label}
           </text>
-          <text x={p.x} y={H - 16} textAnchor="middle" fontSize="9.5" fill="rgba(0,217,255,0.78)">
-            {p.optionId ? (p.optionId === 'T6' ? '无法判断' : p.trustLabel) : '未记录'}
+          <text x={point.x} y={H - 22} textAnchor="middle" fontSize="9.8" fill="rgba(0,217,255,0.82)">
+            {pointLabel(point)}
           </text>
         </g>
       ))}
+
+      {/* 第四个节点：重新授权（单独的授权轨道，不放在 1–5 信心刻度上） */}
+      <polygon
+        points={`${authX},${top + innerH / 2 - 7} ${authX + 7},${top + innerH / 2} ${authX},${top + innerH / 2 + 7} ${authX - 7},${top + innerH / 2}`}
+        fill="rgba(255,180,84,0.18)"
+        stroke="#FFB454"
+        strokeWidth="2"
+      />
+      <circle cx={authX} cy={top + innerH / 2} r="2" fill="#FFB454" />
+      <text x={authX} y={H - 44} textAnchor="middle" fontSize="10.5" fill="rgba(255,180,84,0.92)">
+        再次授权
+      </text>
+      <text x={authX} y={H - 22} textAnchor="middle" fontSize="9.8" fill="rgba(230,241,255,0.86)">
+        {authorization.final}
+      </text>
+      <text x={authX} y={top + 6} textAnchor="middle" fontSize="8" letterSpacing="1.2" fill="rgba(255,180,84,0.55)">
+        AUTH
+      </text>
     </svg>
+  );
+}
+
+/* ───────────────────────── 科学家肖像 ───────────────────────── */
+function portraitUrl(file: string): string {
+  return `${import.meta.env.BASE_URL}assets/scientists/${file}`;
+}
+
+function ScientistPortrait({ scientist }: { scientist: ScientistProfile }): JSX.Element {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-cyanx/35 bg-ink shadow-[0_18px_44px_rgba(0,0,0,0.45)]">
+      {failed ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-cyanx/[0.12] via-ink to-violetx/[0.12]">
+          <span className="font-display text-5xl font-bold text-cyanx/85">{Array.from(scientist.name)[0]}</span>
+          <span className="text-[10px] tracking-[0.2em] text-frost/40">PORTRAIT</span>
+        </div>
+      ) : (
+        <img
+          src={portraitUrl(scientist.portrait.file)}
+          alt={`${scientist.name}肖像`}
+          loading="eager"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+          style={{ objectPosition: scientist.portrait.position }}
+        />
+      )}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/65 via-transparent to-transparent" aria-hidden="true" />
+      <span className="pointer-events-none absolute left-0 top-0 h-5 w-5 border-l-2 border-t-2 border-cyanx/90" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-0 right-0 h-5 w-5 border-b-2 border-r-2 border-cyanx/90" aria-hidden="true" />
+    </div>
+  );
+}
+
+function PortraitCredit({ scientist }: { scientist: ScientistProfile }): JSX.Element {
+  const credit = scientist.portrait;
+  const linkClass = 'underline decoration-frost/20 underline-offset-2 transition-colors hover:text-cyanx';
+  return (
+    <figcaption data-testid="portrait-credit" className="mt-2 text-center text-[10.5px] leading-relaxed text-frost/40">
+      肖像：
+      <a href={credit.sourceUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>{credit.author}</a>
+      {' · '}
+      <a href={credit.licenseUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>{credit.license}</a>
+      {' · '}
+      <a href={credit.sourceUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>{credit.sourceLabel}</a>
+      {`（${credit.note}）`}
+    </figcaption>
   );
 }
 
@@ -158,7 +375,7 @@ function formatStamp(iso: string | undefined): string {
   return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/* ───────────────────────── 后续调研 01：给未来科研伙伴的一封信（选填留言） ───────────────────────── */
+/* ───────────────────────── 选填 01：给未来科研伙伴的一封信 ───────────────────────── */
 const LETTER_MAX = 500;
 
 function LetterPanel({
@@ -192,7 +409,6 @@ function LetterPanel({
 
   const formOpen = mode === 'edit' || (!hasLetter && !skipped);
   const trimmed = text.trim();
-  const chipLabel = hasLetter ? '信件已封存' : skipped ? '已跳过' : '待填写';
 
   const startEdit = (initial: string) => {
     setText(initial);
@@ -250,18 +466,11 @@ function LetterPanel({
   };
 
   return (
-    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
-      <SectionHeader
-        icon="bookmark"
-        kicker="FOLLOW-UP 01 // LETTER TO THE FUTURE · 选填"
-        title="Q09　给未来科研伙伴的一封信"
-        right={<span className="chip" data-testid="archive-letter-status">{chipLabel}</span>}
-      />
-
+    <div data-testid="archive-letter-panel">
       {formOpen ? (
-        <div className="mt-2.5">
+        <div>
           <p className="text-[12.5px] leading-relaxed text-frost/70">{prompt}</p>
-          <div className="relative mt-1.5">
+          <div className="relative mt-2">
             <textarea
               disabled={busy !== null}
               value={text}
@@ -271,7 +480,7 @@ function LetterPanel({
               aria-label="给未来科研伙伴的一封信"
               data-testid="archive-letter-input"
               placeholder="写下你的想法"
-              className="holo-input scroll-thin min-h-[130px] w-full resize-y text-[13.5px] leading-relaxed"
+              className="holo-input scroll-thin min-h-[128px] w-full resize-y text-[13.5px] leading-relaxed"
             />
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-frost/45">
               <span>请勿填写姓名、学校、联系方式等个人信息。</span>
@@ -326,7 +535,7 @@ function LetterPanel({
           </div>
         </div>
       ) : hasLetter ? (
-        <div className="mt-3">
+        <div>
           <blockquote className="whitespace-pre-wrap border-l-2 border-cyanx/50 bg-ink/40 px-3 py-2.5 text-[13px] leading-relaxed text-frost/85">
             {sealedText}
           </blockquote>
@@ -339,14 +548,12 @@ function LetterPanel({
             >
               修改留言
             </HoloButton>
-            <span className="text-[11px] text-frost/40">修改会覆盖此前封存的内容，仍按匿名编号保存。</span>
+            <span className="text-[11px] text-frost/40">修改会覆盖此前封存的内容，仍按任务编号保存。</span>
           </div>
         </div>
       ) : (
-        <div className="mt-3">
-          <p className="text-[12.5px] leading-relaxed text-frost/55">
-            你选择了暂不留言。
-          </p>
+        <div>
+          <p className="text-[12.5px] leading-relaxed text-frost/55">你选择了暂不留言。</p>
           <div className="mt-3">
             <HoloButton
               variant="ghost"
@@ -359,11 +566,11 @@ function LetterPanel({
           </div>
         </div>
       )}
-    </HoloPanel>
+    </div>
   );
 }
 
-/* ───────────────────────── 后续调研 02：后续访谈参与意愿（独立提交，不收集联系方式） ───────────────────────── */
+/* ───────────────────────── 选填 02：后续访谈意愿 + 自愿联系方式 ───────────────────────── */
 function InterviewWillingPanel({
   target,
   onUpdated,
@@ -374,18 +581,36 @@ function InterviewWillingPanel({
   showNotice: (message: string) => void;
 }): JSX.Element {
   const submitInterviewWilling = useGameStore((s) => s.submitInterviewWilling);
+  const saveInterviewContact = useGameStore((s) => s.saveInterviewContact);
+  const clearInterviewContact = useGameStore((s) => s.clearInterviewContact);
   const sfx = useSfx();
   const saved = target.followUp?.willing ?? '';
+  const savedContact = target.followUp?.contact ?? '';
+  const contactSavedAt = target.followUp?.contactAt;
+
   const [willing, setWilling] = useState<FollowUpRecord['willing']>(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [contact, setContact] = useState(savedContact);
+  const [consented, setConsented] = useState(false);
+  const [contactBusy, setContactBusy] = useState<'save' | 'clear' | null>(null);
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [contactNotice, setContactNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setWilling(saved);
     setError(null);
   }, [target.id, saved, target.followUp?.willingAt]);
 
+  useEffect(() => {
+    setContact(savedContact);
+    setConsented(false);
+    setContactError(null);
+  }, [target.id, savedContact, contactSavedAt]);
+
   const dirty = willing !== saved;
+  const trimmedContact = contact.replace(/\s+/g, ' ').trim();
 
   const submit = async () => {
     if (busy || !willing) return;
@@ -396,7 +621,13 @@ function InterviewWillingPanel({
       if (updated) {
         sfx('confirm');
         onUpdated(updated);
-        showNotice(saved ? '访谈参与意愿已更新。' : '已记录你的访谈参与意愿。');
+        if (saved === 'yes' && willing !== 'yes' && savedContact) {
+          setContactNotice('访谈意愿已更新，原联系方式已一并清除。');
+          showNotice('访谈意愿已更新，原联系方式已一并清除。');
+        } else {
+          setContactNotice(null);
+          showNotice(saved ? '访谈参与意愿已更新。' : '已记录你的访谈参与意愿。');
+        }
       } else {
         setError('保存失败，请稍后重试。');
       }
@@ -408,69 +639,219 @@ function InterviewWillingPanel({
     }
   };
 
+  const saveContact = async () => {
+    if (contactBusy) return;
+    if (!trimmedContact) {
+      setContactError('请填写一种联系方式，或选择不留下联系方式。');
+      return;
+    }
+    if (!consented) {
+      setContactError('请先勾选知情同意，再保存联系方式。');
+      return;
+    }
+    setContactBusy('save');
+    setContactError(null);
+    try {
+      const updated = await saveInterviewContact(target.id, contact, consented);
+      if (updated) {
+        sfx('confirm');
+        onUpdated(updated);
+        setContactNotice(savedContact ? '联系方式已更新。' : '联系方式已保存。');
+        showNotice(savedContact ? '联系方式已更新。' : '联系方式已保存。');
+      } else {
+        setContactError('保存失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 保存访谈联系方式失败', err);
+      setContactError(err instanceof Error ? err.message : '保存失败，请稍后重试。');
+    } finally {
+      setContactBusy(null);
+    }
+  };
+
+  const clearContact = async () => {
+    if (contactBusy) return;
+    setContactBusy('clear');
+    setContactError(null);
+    try {
+      const updated = await clearInterviewContact(target.id);
+      if (updated) {
+        sfx('tap');
+        onUpdated(updated);
+        setContactNotice('联系方式已清除，访谈意愿仍保留为「愿意」。');
+        showNotice('联系方式已清除。');
+      } else {
+        setContactError('清除失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 清除访谈联系方式失败', err);
+      setContactError(err instanceof Error ? err.message : '清除失败，请稍后重试。');
+    } finally {
+      setContactBusy(null);
+    }
+  };
+
   return (
-    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
-      <div data-testid="interview-willing-panel" className="flex h-full flex-col">
-        <SectionHeader
-          icon="handshake"
-          kicker="FOLLOW-UP 02 // INTERVIEW · 选填"
-          title="后续访谈参与意愿"
-          right={<span className="chip">{saved ? '已记录意愿' : '尚未提交'}</span>}
-        />
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-frost/65">
-          如果后续有简短的访谈，你愿意参加吗？只记意愿。愿意参加的同学可在活动现场联系研究人员，网页不收集联系方式。
+    <div data-testid="interview-willing-panel" className="flex h-full flex-col">
+      <p className="text-[12.5px] leading-relaxed text-frost/65">
+        如果后续有简短的访谈，你愿意参加吗？可以先只表达意愿；愿意参加时，再自行决定是否留下联系方式。
+      </p>
+      <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="是否愿意参加后续访谈">
+        {WILLING_OPTIONS.map((opt) => {
+          const active = willing === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={busy}
+              aria-pressed={active}
+              data-selected={active}
+              data-testid={`interview-willing-option-${opt.id}`}
+              onClick={() => {
+                setWilling(opt.id);
+                sfx('select');
+              }}
+              className="option-card px-2 py-2 text-center"
+            >
+              <span className={`text-[12.5px] font-medium ${active ? 'text-cyanx' : 'text-frost/85'}`}>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {dirty && saved === 'yes' && willing !== 'yes' && savedContact && (
+        <p className="mt-2 text-[11px] leading-relaxed text-amberx/85">
+          保存后将撤回「愿意参加访谈」的意愿，并一并清除已留下的联系方式。
         </p>
-        <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="是否愿意参加后续访谈">
-          {WILLING_OPTIONS.map((opt) => {
-            const active = willing === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={busy}
-                aria-pressed={active}
-                data-selected={active}
-                data-testid={`interview-willing-option-${opt.id}`}
-                onClick={() => {
-                  setWilling(opt.id);
-                  sfx('select');
-                }}
-                className="option-card px-2 py-2 text-center"
-              >
-                <span className={`text-[12.5px] font-medium ${active ? 'text-cyanx' : 'text-frost/85'}`}>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {error && <p role="alert" className="mt-2 text-xs text-alertx">{error}</p>}
-        <div className="mt-auto pt-3">
-          <p className="text-[11px] leading-relaxed text-frost/45" data-testid="interview-willing-status">
-            {saved
-              ? `已记录：${willingLabel(saved)}${target.followUp?.willingAt ? ` · ${formatStamp(target.followUp.willingAt)}` : ''}${
-                  dirty && willing ? `（已改选「${willingLabel(willing)}」，尚未保存）` : ''
-                }`
-              : '尚未记录访谈意愿。可单独提交，不影响档案与网站反馈。'}
+      )}
+      {error && <p role="alert" className="mt-2 text-xs text-alertx">{error}</p>}
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[11px] leading-relaxed text-frost/45" data-testid="interview-willing-status">
+          {saved
+            ? `已记录：${willingLabel(saved)}${target.followUp?.willingAt ? ` · ${formatStamp(target.followUp.willingAt)}` : ''}${
+                dirty && willing ? `（已改选「${willingLabel(willing)}」，尚未保存）` : ''
+              }`
+            : '尚未记录访谈意愿。可单独提交，不影响其他选填内容。'}
+        </p>
+        <HoloButton
+          variant="secondary"
+          icon="send"
+          loading={busy}
+          disabled={!willing || busy || !dirty}
+          onClick={() => void submit()}
+          data-testid="interview-willing-submit"
+          className="w-full shrink-0 sm:w-auto"
+        >
+          {saved ? '更新意愿' : '提交访谈意愿'}
+        </HoloButton>
+      </div>
+
+      {saved === 'yes' && (
+        <div
+          data-testid="interview-contact-block"
+          className="mt-3 border-l-2 border-cyanx/45 bg-cyanx/[0.045] px-3 py-3 sm:px-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[12.5px] font-semibold text-frost">愿意聊聊的话，可以自愿留下联系方式（选填）</h3>
+            <span className="chip px-1.5 py-0 text-[10px]">自愿 · 可清除</span>
+          </div>
+          <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/65">
+            用途：仅用于 CELL-01 项目后续简短访谈的邀请与时间协调，不会用于其他用途，也不会在页面公开展示。
+            你可以不留下联系方式，或随时回来修改、清除。
           </p>
-          <div className="mt-2.5">
+          <p className="mt-1 text-[11px] leading-relaxed text-frost/45">
+            只填写一种你愿意被联系的方式即可（如邮箱或微信号），请勿填写姓名、学校等其他个人信息。联系方式会保存在本次会话记录中；若站点配置了调研后端，也会随会话同步到该后端。
+          </p>
+
+          {savedContact && (
+            <div data-testid="interview-contact-saved" className="mt-2.5 border border-cyanx/25 bg-ink/45 px-3 py-2">
+              <p className="text-[12px] leading-relaxed text-frost/80">
+                已保存联系方式：
+                <span data-testid="interview-contact-value" className="select-all break-all font-medium text-cyanx">{savedContact}</span>
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-frost/45">
+                <span>同意并保存于 {formatStamp(contactSavedAt) || '已记录'}</span>
+                <button
+                  type="button"
+                  disabled={contactBusy !== null}
+                  onClick={() => void clearContact()}
+                  data-testid="interview-contact-clear"
+                  className="inline-flex items-center gap-1 text-[11px] text-alertx/85 underline decoration-alertx/30 underline-offset-2 transition-colors hover:text-alertx disabled:opacity-50"
+                >
+                  {contactBusy === 'clear' ? '正在清除…' : '清除联系方式'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-3">
+            <label htmlFor="interview-contact-input" className="block text-[11.5px] font-medium text-frost/75">
+              联系方式（只填一种，选填）
+            </label>
+            <input
+              id="interview-contact-input"
+              name="interview-contact"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={contactBusy !== null}
+              value={contact}
+              onChange={(e) => {
+                setContact(e.target.value.slice(0, INTERVIEW_CONTACT_MAX_LENGTH));
+                if (contactError) setContactError(null);
+              }}
+              maxLength={INTERVIEW_CONTACT_MAX_LENGTH}
+              placeholder="例如：name@example.com 或微信号"
+              data-testid="interview-contact-input"
+              className="holo-input mt-1 w-full text-[13px]"
+            />
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-frost/40">
+              <span>不会在分享摘要或结果图片中出现。</span>
+              <span className={`hud-number shrink-0 ${contact.length >= INTERVIEW_CONTACT_MAX_LENGTH ? 'text-cyanx' : ''}`}>
+                {contact.length} / {INTERVIEW_CONTACT_MAX_LENGTH}
+              </span>
+            </div>
+          </div>
+
+          <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-[11.5px] leading-relaxed text-frost/75">
+            <input
+              type="checkbox"
+              checked={consented}
+              disabled={contactBusy !== null}
+              onChange={(e) => {
+                setConsented(e.target.checked);
+                if (contactError) setContactError(null);
+              }}
+              data-testid="interview-contact-consent"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-cyanx"
+            />
+            <span>
+              我自愿留下上述联系方式，仅用于 CELL-01 项目后续访谈联络；我了解不填写不影响任何结果，也了解可以随时回来修改或清除。
+            </span>
+          </label>
+
+          {contactError && <p role="alert" className="mt-2 text-xs text-alertx">{contactError}</p>}
+          {contactNotice && <p role="status" className="mt-2 text-[11.5px] text-cyanx/85">{contactNotice}</p>}
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <HoloButton
               variant="secondary"
-              icon="send"
-              loading={busy}
-              disabled={!willing || busy || !dirty}
-              onClick={() => void submit()}
-              data-testid="interview-willing-submit"
-              className="w-full sm:w-auto"
+              icon="shield-check"
+              loading={contactBusy === 'save'}
+              disabled={contactBusy !== null || !trimmedContact || !consented}
+              onClick={() => void saveContact()}
+              data-testid="interview-contact-save"
             >
-              {saved ? '更新意愿' : '提交访谈意愿'}
+              {savedContact ? '更新联系方式' : '保存联系方式'}
             </HoloButton>
+            <span className="text-[10.5px] text-frost/40">勾选知情同意后才能保存</span>
           </div>
         </div>
-      </div>
-    </HoloPanel>
+      )}
+    </div>
   );
 }
 
-/* ───────────────────────── 后续调研 03：网站使用体验反馈（独立提交，可修改） ───────────────────────── */
+/* ───────────────────────── 选填 03：网站使用体验反馈 ───────────────────────── */
 const FEEDBACK_MAX = 1000;
 
 function SiteFeedbackPanel({
@@ -519,69 +900,61 @@ function SiteFeedbackPanel({
   };
 
   return (
-    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
-      <div data-testid="site-feedback-panel" className="flex h-full flex-col">
-        <SectionHeader
-          icon="message-square"
-          kicker="FOLLOW-UP 03 // WEBSITE FEEDBACK · 选填"
-          title="网站使用体验反馈"
-          right={<span className="chip">{savedFeedback ? '已提交' : '尚未提交'}</span>}
+    <div data-testid="site-feedback-panel" className="flex h-full flex-col">
+      <p className="text-[12.5px] leading-relaxed text-frost/65">
+        哪些环节让你印象深刻？哪里让你感到困惑，或觉得可以做得更好？欢迎写下任何建议（最多 {FEEDBACK_MAX} 字），可随时修改后重新提交。
+      </p>
+      <div className="mt-2.5">
+        <label htmlFor="site-feedback-input" className="sr-only">
+          网站使用体验反馈
+        </label>
+        <textarea
+          id="site-feedback-input"
+          disabled={busy}
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value.slice(0, FEEDBACK_MAX))}
+          maxLength={FEEDBACK_MAX}
+          rows={4}
+          placeholder="例如：你印象最深的环节、觉得困惑的地方、希望改进的体验……"
+          data-testid="site-feedback-input"
+          className="holo-input scroll-thin min-h-[104px] w-full resize-y text-[13px] leading-relaxed"
         />
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-frost/65">
-          哪些环节让你印象深刻？哪里让你感到困惑，或觉得可以做得更好？欢迎写下任何建议（最多 {FEEDBACK_MAX} 字），可随时修改后重新提交。
-        </p>
-        <div className="mt-3">
-          <label htmlFor="site-feedback-input" className="sr-only">
-            网站使用体验反馈
-          </label>
-          <textarea
-            id="site-feedback-input"
-            disabled={busy}
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value.slice(0, FEEDBACK_MAX))}
-            maxLength={FEEDBACK_MAX}
-            rows={4}
-            placeholder="例如：你印象最深的环节、觉得困惑的地方、希望改进的体验……"
-            data-testid="site-feedback-input"
-            className="holo-input scroll-thin min-h-[104px] w-full resize-y text-[13px] leading-relaxed"
-          />
-          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-frost/45">
-            <span>请勿填写姓名、学校、联系方式等个人信息。</span>
-            <span className={`hud-number shrink-0 text-[11px] ${feedback.length >= FEEDBACK_MAX ? 'text-cyanx' : ''}`}>
-              {feedback.length} / {FEEDBACK_MAX}
-            </span>
-          </div>
-        </div>
-        {error && <p role="alert" className="mt-2 text-xs text-alertx">{error}</p>}
-        <div className="mt-auto pt-3">
-          <p className="text-[11px] leading-relaxed text-frost/45" data-testid="site-feedback-status">
-            {savedFeedback
-              ? `上次提交：${formatStamp(target.followUp?.feedbackAt) || '已记录'}${
-                  dirty ? '（有未提交的修改）' : '，可修改后重新提交。'
-                }`
-              : '尚未提交网站体验反馈。可单独提交，不影响档案与访谈意愿。'}
-          </p>
-          <div className="mt-2.5">
-            <HoloButton
-              variant="secondary"
-              icon="send"
-              loading={busy}
-              disabled={!trimmed || busy || !dirty}
-              onClick={() => void submit()}
-              data-testid="site-feedback-submit"
-              className="w-full sm:w-auto"
-            >
-              {savedFeedback ? '更新反馈' : '提交反馈'}
-            </HoloButton>
-          </div>
+        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-frost/45">
+          <span>请勿填写姓名、学校、联系方式等个人信息。</span>
+          <span className={`hud-number shrink-0 text-[11px] ${feedback.length >= FEEDBACK_MAX ? 'text-cyanx' : ''}`}>
+            {feedback.length} / {FEEDBACK_MAX}
+          </span>
         </div>
       </div>
-    </HoloPanel>
+      {error && <p role="alert" className="mt-2 text-xs text-alertx">{error}</p>}
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[11px] leading-relaxed text-frost/45" data-testid="site-feedback-status">
+          {savedFeedback
+            ? `上次提交：${formatStamp(target.followUp?.feedbackAt) || '已记录'}${
+                dirty ? '（有未提交的修改）' : '，可修改后重新提交。'
+              }`
+            : '尚未提交网站体验反馈。可单独提交，不影响档案与访谈意愿。'}
+        </p>
+        <HoloButton
+          variant="secondary"
+          icon="send"
+          loading={busy}
+          disabled={!trimmed || busy || !dirty}
+          onClick={() => void submit()}
+          data-testid="site-feedback-submit"
+          className="w-full shrink-0 sm:w-auto"
+        >
+          {savedFeedback ? '更新反馈' : '提交反馈'}
+        </HoloButton>
+      </div>
+    </div>
   );
 }
 
+/* ───────────────────────── 只读选填记录（管理端 / 演示） ───────────────────────── */
 function ReadOnlyFollowUp({ target }: { target: GameSession }): JSX.Element {
   const letter = target.schemaVersion === 2 ? target.answers.Q09 : null;
+  const contact = target.followUp?.contact;
   return (
     <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
       <SectionHeader icon="bookmark" title="选填记录 · 只读" />
@@ -590,6 +963,16 @@ function ReadOnlyFollowUp({ target }: { target: GameSession }): JSX.Element {
           <InfoRow label="给未来的信">{letter?.skipped ? '已跳过' : letter?.answerText || '未填写'}</InfoRow>
         )}
         <InfoRow label="访谈意愿">{willingLabel(target.followUp?.willing) || '未填写'}</InfoRow>
+        <InfoRow label="访谈联系方式">
+          {contact ? (
+            <>
+              <span className="select-all break-all">{contact}</span>
+              {target.followUp?.contactAt && (
+                <span className="mt-0.5 block text-[11px] text-frost/45">同意并保存于 {formatStamp(target.followUp.contactAt)}</span>
+              )}
+            </>
+          ) : '未填写'}
+        </InfoRow>
         <InfoRow label="体验反馈">{target.followUp?.feedback || '未填写'}</InfoRow>
       </div>
     </HoloPanel>
@@ -661,11 +1044,12 @@ function ArchiveView(): JSX.Element {
     </HoloButton>
   );
   const [boxOpen, setBoxOpen] = useState(false);
+  const [licenseOpen, setLicenseOpen] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
+  const [tab, setTab] = useState<'letter' | 'interview' | 'feedback'>('letter');
   const hydrated = useGameStore((s) => s.hydrated);
   const liveSession = useGameStore((s) => s.session);
   const loadSession = useGameStore((s) => s.loadSession);
-  const reducedMotion = useGameStore((s) => s.settings.reducedMotion);
   const startNewSession = useGameStore((s) => s.startNewSession);
   const sfx = useSfx();
 
@@ -707,7 +1091,7 @@ function ArchiveView(): JSX.Element {
         }
         if (!cancelled) setTarget(found);
       } catch (error) {
-        console.warn('[CELL-01] 读取协作档案失败', error);
+        console.warn('[CELL-01] 读取科研风格结果失败', error);
         if (!cancelled) setTarget(null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -733,7 +1117,7 @@ function ArchiveView(): JSX.Element {
     sfx('seal');
     try {
       const ok = await downloadArchiveImage(profile, exportStamp());
-      showNotice(ok ? '协作档案图片已开始下载。' : '未能生成图片，请重试或复制文字摘要。');
+      showNotice(ok ? '结果图片已开始下载。' : '未能生成图片，请重试或复制文字摘要。');
     } catch {
       showNotice('未能生成图片，请重试或复制文字摘要。');
     } finally {
@@ -753,7 +1137,7 @@ function ArchiveView(): JSX.Element {
     if (!profile) return;
     if (typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: 'CELL-01 人机科研协作档案', text: buildArchiveSummaryText(profile) });
+        await navigator.share({ title: 'CELL-01 科研风格结果', text: buildArchiveSummaryText(profile) });
         sfx('confirm');
         return;
       } catch (error) {
@@ -767,7 +1151,7 @@ function ArchiveView(): JSX.Element {
     if (!target || !profile) return;
     sfx('tap');
     try {
-      downloadJson(`CELL-01-archive-${profile.participantId}-${exportStamp()}.json`, {
+      downloadJson(`CELL-01-research-style-${profile.participantId}-${exportStamp()}.json`, {
         exportedAt: new Date().toISOString(),
         archive: profile,
         session: target,
@@ -796,23 +1180,13 @@ function ArchiveView(): JSX.Element {
     }
   };
 
-  const scrollToFollowUp = useCallback(
-    (id: string) => {
-      sfx('tap');
-      const el = document.getElementById(id);
-      el?.focus({ preventScroll: true });
-      el?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
-    },
-    [reducedMotion, sfx],
-  );
-
   /* ── 加载 / 空状态 / 未完成状态 ── */
   if (!hydrated || loading) {
     return (
       <div className="relative flex min-h-[100dvh] items-center justify-center">
         <LabEnvironment />
         <div className="relative z-10 text-center">
-          <div className="hud-kicker">LOADING // 正在读取协作档案</div>
+          <div className="hud-kicker">LOADING // 正在读取科研风格结果</div>
           <div className="font-display mt-3 text-lg tracking-[0.25em] text-frost/80">CELL-01</div>
         </div>
       </div>
@@ -824,8 +1198,8 @@ function ArchiveView(): JSX.Element {
       <div className="relative flex min-h-[100dvh] items-center justify-center px-4">
         <LabEnvironment />
         <HoloPanel brackets className="relative z-10 w-full max-w-md px-5 py-6 text-center">
-          <div className="hud-kicker">ARCHIVE NOT FOUND // 暂无协作档案</div>
-          <h1 className="mt-2 text-lg font-semibold text-frost">暂时无法查看这份档案</h1>
+          <div className="hud-kicker">RESULT NOT FOUND // 暂无科研风格结果</div>
+          <h1 className="mt-2 text-lg font-semibold text-frost">暂时无法查看这份结果</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-frost/65">
             {adminView ? '请返回管理页检查登录状态和记录。' : '请在本次任务所在的页面完成主线后查看。'}
           </p>
@@ -845,10 +1219,10 @@ function ArchiveView(): JSX.Element {
       <div className="relative flex min-h-[100dvh] items-center justify-center px-4">
         <LabEnvironment />
         <HoloPanel brackets className="relative z-10 w-full max-w-md px-5 py-6 text-center">
-          <div className="hud-kicker">ARCHIVE PENDING // 档案尚未生成</div>
+          <div className="hud-kicker">RESULT PENDING // 结果尚未生成</div>
           <h1 className="mt-2 text-lg font-semibold text-frost">这份任务尚未完成</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-frost/65">
-            完成 8 项主线科研协作互动后，这里将生成《CELL-01 人机科研协作档案》。
+            完成 8 项主线科研协作互动后，这里将生成你的科研风格结果。
           </p>
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
             {canResume && (
@@ -863,9 +1237,18 @@ function ArchiveView(): JSX.Element {
     );
   }
 
-  const letterStatus = target.answers.Q09?.skipped ? '已跳过' : target.answers.Q09?.answerText ? '已提交' : '待填写';
-  const willingStatus = target.followUp?.willing ? '已提交' : '待填写';
-  const feedbackStatus = target.followUp?.feedback ? '已提交' : '待填写';
+  const match = profile.scientistMatch;
+  const scientist = getScientist(match.scientistId);
+  const letterAnswer = target.answers.Q09;
+  const hasLetter = Boolean(letterAnswer && !letterAnswer.skipped && letterAnswer.answerText?.trim());
+  const letterSkipped = Boolean(letterAnswer?.skipped) && !hasLetter;
+  const letterStatus = hasLetter ? '已封存' : letterSkipped ? '已跳过' : '待填写';
+  const savedWilling = target.followUp?.willing ?? '';
+  const hasContact = Boolean(target.followUp?.contact);
+  const interviewStatus = savedWilling === 'yes'
+    ? (hasContact ? '已留联系方式' : '愿意访谈')
+    : savedWilling === 'unsure' ? '暂不确定' : savedWilling === 'no' ? '暂不愿意' : '待填写';
+  const feedbackStatus = target.followUp?.feedback?.trim() ? '已提交' : '待填写';
 
   const completedDate = (() => {
     const d = new Date(profile.completedAt);
@@ -874,21 +1257,30 @@ function ArchiveView(): JSX.Element {
   })();
   const elapsedMs =
     target.startedAt && target.completedAt ? Date.parse(target.completedAt) - Date.parse(target.startedAt) : 0;
-  const elapsedLabel = target.startedAt && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? formatDuration(elapsedMs) : '未记录';
+  const elapsedLabel = target.startedAt && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? formatDuration(elapsedMs) : '';
+
+  const tabs: { id: typeof tab; icon: string; label: string; hint: string; status: string; testId: string }[] = [
+    { id: 'letter', icon: 'bookmark', label: '给未来科研伙伴的一封信', hint: '选填 · 最多 500 字', status: letterStatus, testId: 'follow-up-tab-letter' },
+    { id: 'interview', icon: 'handshake', label: '后续访谈参与意愿', hint: '愿意参加后可自愿留下联系方式', status: interviewStatus, testId: 'follow-up-tab-interview' },
+    { id: 'feedback', icon: 'message-square', label: '网站使用体验反馈', hint: '选填 · 最多 1000 字', status: feedbackStatus, testId: 'follow-up-tab-feedback' },
+  ];
 
   return (
     <div className="relative min-h-[100dvh]">
       <LabEnvironment />
 
-      <div className="relative z-10 mx-auto w-full max-w-[1180px] px-3 pb-10 pt-4 sm:px-5 lg:px-6">
+      <div className="relative z-10 mx-auto w-full max-w-[1120px] px-3 pb-10 pt-4 sm:px-5 lg:px-6">
         {/* 顶部栏 */}
-        <header className="flex items-center justify-between gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-cyanx shadow-[0_0_10px_rgba(0,217,255,0.9)]" />
             <span className="font-display text-glow-cyan text-sm font-bold tracking-[0.2em] text-frost">CELL-01</span>
-            <span className="hidden text-[11px] text-frost/40 sm:inline">// 人机科研协作档案</span>
+            <span className="text-[11px] text-frost/40">// 科研风格结果</span>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <HoloButton size="sm" variant="ghost" icon="info" onClick={() => setLicenseOpen(true)} data-testid="portrait-license-open">
+              肖像许可
+            </HoloButton>
             <HoloButton size="sm" variant="ghost" icon="bookmark" onClick={() => setBoxOpen(true)}>
               科普箱<span className="hidden sm:inline">　已解锁 {KNOWLEDGE_CARDS.length}/{KNOWLEDGE_CARDS.length}</span>
             </HoloButton>
@@ -897,327 +1289,218 @@ function ArchiveView(): JSX.Element {
         </header>
         {!readOnly && <SyncStatus sessionId={target.id} />}
 
-        <HoloPanel strong brackets className="mt-3 px-4 py-5 sm:px-6 sm:py-6">
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:items-stretch">
-            <div className="flex min-w-0 flex-col">
-              <div className="hud-kicker">ARCHIVE // 协作档案 · 虚构科研模拟{readOnly && ' · 只读'}</div>
-              <h1 className="font-display mt-2 text-[22px] font-bold leading-tight tracking-wide text-frost sm:text-3xl">
-                《CELL-01 人机科研协作档案》
-              </h1>
-              <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-frost/65">
-                这份档案记录了你在本次虚构科研模拟中的选择。
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="chip">
-                  <Icon name="fingerprint" className="h-3 w-3" />
-                  任务编号 {profile.participantId}
-                </span>
-                <span className="chip">
-                  <Icon name="check-circle" className="h-3 w-3" />
-                  主线 {profile.answeredCount}/{profile.totalQuestions}
-                </span>
-                {elapsedLabel && (
-                  <span className="chip">
-                    <Icon name="clock" className="h-3 w-3" />
-                    本次用时 {elapsedLabel}
-                  </span>
-                )}
-                <span className="chip">完成于 {completedDate}</span>
-              </div>
-              {profile.direction && (
-                <p className="mt-4 border-l-2 border-cyanx/40 pl-3 text-[12.5px] leading-relaxed text-frost/70">
-                  研究方向　{profile.direction.title}
-                </p>
-              )}
-            </div>
+        {/* 核心：科学家科研风格结果 */}
+        <section
+          data-testid="scientist-result"
+          className="holo-panel-strong corner-brackets relative mt-3 overflow-hidden px-4 py-6 sm:px-7 sm:py-7 lg:px-9"
+        >
+          <span aria-hidden="true" className="pointer-events-none absolute -left-16 top-6 h-56 w-56 rounded-full bg-cyanx/[0.08] blur-3xl" />
+          <span aria-hidden="true" className="pointer-events-none absolute -right-12 bottom-0 h-56 w-56 rounded-full bg-violetx/[0.07] blur-3xl" />
 
-            <div
-              data-testid="collaboration-review"
-              className="relative flex flex-col justify-center overflow-hidden rounded-xl border border-cyanx/35 bg-gradient-to-br from-cyanx/[0.12] via-ink/60 to-violetx/[0.12] px-4 py-4 sm:px-5 sm:py-5"
-            >
-              <span className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-cyanx/10 blur-2xl" aria-hidden="true" />
-              <div className="relative flex items-center justify-between gap-2">
-                <span className="hud-kicker text-[10px]">REVIEW // 这次你怎样与我合作</span>
-                <span className="chip shrink-0">
-                  <Icon name="sparkles" className="h-3 w-3" />
-                  选择回放
-                </span>
+          <div className="relative grid gap-6 lg:grid-cols-[290px_minmax(0,1fr)] lg:items-center lg:gap-9">
+            <figure className="mx-auto w-full max-w-[250px] sm:max-w-[280px] lg:max-w-none">
+              <ScientistPortrait scientist={scientist} />
+              <PortraitCredit scientist={scientist} />
+            </figure>
+
+            <div className="min-w-0">
+              <div className="hud-kicker text-[10px] sm:text-[11px]">
+                RESEARCH STYLE // 你的科研风格结果{readOnly && ' · 只读'}
               </div>
-              <div className="relative mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span
-                  data-testid="collaboration-review-label"
-                  className="font-display text-glow-cyan text-[28px] font-bold tracking-wide text-frost sm:text-[34px]"
+              <div className="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <h1
+                  data-testid="scientist-name"
+                  className="font-display text-glow-cyan text-[34px] font-bold leading-none tracking-wide text-frost sm:text-[44px]"
                 >
-                  我的协作选择
-                </span>
-                <span className="text-[12.5px] text-cyanx/85" data-testid="collaboration-review-tagline">
-                  {profile.permissionChange}
+                  {match.name}
+                </h1>
+                <span data-testid="scientist-title" className="text-[13px] font-medium tracking-wide text-frost/60 sm:text-[15px]">
+                  {match.title}
                 </span>
               </div>
-              <p className="relative mt-2.5 text-[13px] leading-relaxed text-frost/85" data-testid="collaboration-review-desc">
-                {profile.review}
+              <p className="mt-3.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <span className="font-hud text-[11px] uppercase tracking-[0.22em] text-frost/40">科研风格</span>
+                <span data-testid="scientist-style" className="text-[19px] font-semibold tracking-wide text-cyanx sm:text-[22px]">
+                  {match.styleTag}
+                </span>
               </p>
-              <p className="relative mt-3 border-t border-frost/10 pt-2 text-[11px] leading-relaxed text-frost/45">
-                只回顾本次模拟中的选择，不作人格测评，没有优劣之分。
+              <p data-testid="scientist-description" className="mt-4 max-w-[46rem] text-[14px] leading-[1.9] text-frost/85 sm:text-[15px] sm:leading-8">
+                {match.description}
+              </p>
+              <p data-testid="fun-disclaimer" className="mt-3.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-frost/45">
+                <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>匹配结果仅为趣味性反馈，不属于科学人格测评。</span>
               </p>
             </div>
           </div>
-        </HoloPanel>
 
-        {/* 我们的研究记录（简洁呈现研究选择） */}
-        <section aria-label="我们的研究记录" className="mt-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center border border-cyanx/40 bg-cyanx/[0.08] text-cyanx">
-                <Icon name="scroll-text" className="h-3.5 w-3.5" />
-              </span>
-              <div>
-                <div className="hud-kicker text-[10px]">PROFILE SNAPSHOT // 研究记录</div>
-                <h2 className="text-[14px] font-semibold tracking-wide text-frost">我们的研究记录</h2>
+          {/* 用户实际作答：六维蛛网图 + 四节点信任轨迹 */}
+          <div className="relative mt-7 grid gap-6 border-t border-cyanx/15 pt-6 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:gap-8">
+            <div className="flex min-w-0 flex-col items-center">
+              <div className="flex w-full items-center justify-between gap-2">
+                <h2 className="text-[13px] font-semibold tracking-wide text-frost">六维作答蛛网图</h2>
+                <span className="text-[10px] text-frost/40">按本次作答绘制</span>
               </div>
+              <DimensionRadar dimensions={match.dimensions} />
+              <p className="-mt-1 max-w-[290px] text-center text-[10.5px] leading-relaxed text-frost/40">
+                展示你本次的作答得分分布，仅保留维度名称，不显示具体分数。
+              </p>
             </div>
-            <span className="text-[11px] text-frost/40">按本次实际选择回放</span>
-          </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
-            {/* 01 研究方向 */}
-            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-2">
-              <SectionHeader icon="compass" kicker="01 // DIRECTION" title="研究方向" />
-              <div className="mt-2">
-                <div className="text-[15px] font-semibold text-frost">{profile.direction?.title ?? '未记录'}</div>
-                {profile.direction && (
-                  <div className="mt-0.5 text-[12px] leading-relaxed text-frost/55">{profile.direction.invitation}</div>
-                )}
+            <div className="flex min-w-0 flex-col justify-center">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <h2 className="text-[13px] font-semibold tracking-wide text-frost">信任变化轨迹</h2>
+                <span className="text-[10px] text-frost/40">三次信心判断 · 一次重新授权</span>
               </div>
-              <div className="mt-2">
-                <InfoRow label="共同课题">{profile.researchTopic}</InfoRow>
-                <InfoRow label="方向展望">{profile.direction?.outlook ?? '未记录'}</InfoRow>
-              </div>
-            </HoloPanel>
-
-            {/* 02 能力期待 */}
-            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-2">
-              <SectionHeader icon="zap" kicker="02 // CAPABILITY EXPECTATIONS" title="能力期待" />
-              <div className="mt-2">
-                <div className="text-[11.5px] text-frost/50">最高项 · 每项 0–{UPGRADE_TOTAL_POINTS} 点</div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {profile.topUpgradeLabels.length > 0 ? (
-                    profile.topUpgradeLabels.map((label) => (
-                      <span key={label} className="chip">
-                        {label}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-[12px] text-frost/45">未记录</span>
-                  )}
+              <div className="scroll-thin mt-1 overflow-x-auto pb-1">
+                <div className="min-w-[540px] sm:min-w-0">
+                  <TrustCurve
+                    points={profile.trustPoints}
+                    authorization={{
+                      initial: profile.initialProtocolLabel,
+                      final: profile.finalProtocolLabel,
+                      change: profile.permissionChange,
+                    }}
+                  />
                 </div>
               </div>
-              <div className="mt-3 space-y-1.5">
-                {profile.upgradeAllocation.map((u) => (
-                  <div key={u.id} className="flex items-center gap-2">
-                    <span className="w-[84px] shrink-0 truncate text-[11.5px] text-frost/65">{u.label}</span>
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-frost/10">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex"
-                        style={{ width: `${(u.points / UPGRADE_TOTAL_POINTS) * 100}%` }}
-                      />
-                    </div>
-                    <span className="hud-number w-8 shrink-0 text-right text-[11px] text-frost/75">{u.points} 点</span>
-                  </div>
-                ))}
-              </div>
-            </HoloPanel>
+              <p className="mb-1 text-[10px] text-frost/40 sm:hidden">左右滑动查看第三、四个节点 →</p>
+              <p className="text-[12.5px] leading-relaxed text-frost/85">{profile.trustTrend}</p>
+              <p className="mt-1 text-[10.5px] leading-relaxed text-frost/45">
+                前三个节点是三次信心判断（按 1–5 级刻度连线）；最右侧为随后重新签署的授权范围，单独标记，不按信心刻度绘制
+                （{profile.initialProtocolLabel} → {profile.finalProtocolLabel}，{profile.permissionChange}）。
+              </p>
+            </div>
+          </div>
 
-            {/* 03 自主权限 */}
-            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-2 lg:col-span-2">
-              <SectionHeader
-                icon="shield-check"
-                kicker="03 // AUTONOMY & PERMISSIONS"
-                title="两份协议"
-                right={<span className="chip">{profile.permissionChange}</span>}
-              />
-              <div className="mt-2">
-                <InfoRow label="理想能力">{profile.idealCapabilityLabel}</InfoRow>
-                <InfoRow label="初次授权">{profile.initialProtocolLabel}</InfoRow>
-                <InfoRow label="再次授权">{profile.finalProtocolLabel}</InfoRow>
-              </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-frost/50">{profile.permissionComparison}</p>
-            </HoloPanel>
-
-            {/* 04 信息关注点 */}
-            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-3">
-              <SectionHeader icon="scan-eye" kicker="04 // INFORMATION FOCUS" title="信息关注点" />
-              <div className="mt-2">
-                <InfoRow label="研究顾虑">{profile.concernLabels.join('、') || '未记录'}</InfoRow>
-                <InfoRow label="先问的问题">{profile.reportQuestion}</InfoRow>
-              </div>
-            </HoloPanel>
-
-            {/* 05 两条建议 */}
-            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-3">
-              <SectionHeader icon="life-buoy" kicker="05 // SAFEGUARDS" title="两条建议" />
-              {profile.safeguardLabels.length > 0 ? (
-                <ul className="mt-2.5 space-y-1.5">
-                  {profile.safeguardLabels.map((label) => (
-                    <li key={label} className="flex items-start gap-2 border border-cyanx/25 bg-cyanx/[0.05] px-2.5 py-1.5">
-                      <Icon name="check-circle" className="h-4 w-4 shrink-0 text-cyanx" />
-                      <span className="text-[12.5px] leading-snug text-frost/90">{label}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 text-xs text-frost/50">未记录建议。</p>
-              )}
-              <p className="mt-2 text-[11px] leading-relaxed text-frost/40">两条建议不分先后。</p>
-            </HoloPanel>
+          <div className="relative mt-6 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-frost/10 pt-3 text-[10.5px] text-frost/40">
+            <span>任务编号 <span className="hud-number text-frost/60">{profile.participantId}</span></span>
+            <span aria-hidden="true">·</span>
+            <span>主线 {profile.answeredCount}/{profile.totalQuestions}</span>
+            {profile.direction && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>研究方向 {profile.direction.title}</span>
+              </>
+            )}
+            {elapsedLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>本次用时 {elapsedLabel}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span>完成于 {completedDate}</span>
           </div>
         </section>
 
-        {/* 三次信心判断 */}
-        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
-          <SectionHeader
-            icon="activity"
-            kicker="06 // TRUST CALIBRATION · 三次判断"
-            title="三次信心判断"
-            right={<span className="chip">五级信心 · 1–5</span>}
-          />
-          <div className="scroll-thin mt-3 overflow-x-auto pb-1">
-            <div className="min-w-[540px]">
-              <TrustCurve points={profile.trustPoints} />
-            </div>
-          </div>
-          <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-            {profile.trustPoints.map((p) => (
-              <div key={p.stageKey} className="border border-frost/10 bg-ink/40 px-2.5 py-2">
-                <div className="text-[11px] text-frost/50">{p.label}</div>
-                <div className="mt-0.5 text-[12.5px] font-medium text-frost/90">
-                  {p.optionId ? p.trustLabel : '未记录'}
-                </div>
-                <div className="hud-number mt-0.5 text-[10px] text-frost/40">
-                  {p.optionId === 'T6' ? '无法判断' : p.score === null ? '—' : `${p.score} / 5`}
-                </div>
+        {/* 三个选填问题：独立提交，整合在同一区域，显眼但不抢主结果 */}
+        {readOnly ? (
+          <ReadOnlyFollowUp target={target} />
+        ) : (
+          <section
+            id="follow-up"
+            data-testid="follow-up-entry"
+            className="relative mt-4 overflow-hidden rounded-xl border border-violetx/30 bg-gradient-to-b from-violetx/[0.10] via-ink/55 to-ink/25 px-3 py-4 sm:px-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="hud-kicker text-violetx/80">OPTIONAL FOLLOW-UP // 三项独立选填</div>
+                <h2 className="mt-0.5 text-[16px] font-semibold tracking-wide text-frost">还有三件选填的小事</h2>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-frost/50">
+                  可只填其中任意一项，互不影响；都不会出现在分享摘要和结果图片中，后台记录会完整保存。
+                </p>
               </div>
-            ))}
-          </div>
-          <p className="mt-3 text-[13px] text-frost/85">{profile.trustTrend}</p>
-          <p className="mt-2 text-[11px] leading-relaxed text-frost/45">
-            空心标记表示该次没有明确评分，与前后两次均不连线。
-          </p>
-        </HoloPanel>
+              <span className="chip-violet chip">选填</span>
+            </div>
 
-        {readOnly ? <ReadOnlyFollowUp target={target} /> : (
-          <>
-            {/* 后续调研入口（突出显示，三项彼此独立、均为选填） */}
-            <section
-              id="follow-up"
-              data-testid="follow-up-entry"
-              className="mt-3 rounded-xl border border-violetx/35 bg-gradient-to-b from-violetx/[0.09] via-ink/40 to-transparent p-3 sm:p-4"
+            <div role="tablist" aria-label="选填问题" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {tabs.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    id={`follow-up-tab-${item.id}`}
+                    aria-selected={active}
+                    aria-controls={`follow-up-panel-${item.id}`}
+                    data-selected={active}
+                    data-testid={item.testId}
+                    onClick={() => {
+                      setTab(item.id);
+                      sfx('tap');
+                    }}
+                    className="option-card flex min-h-0 items-start gap-2.5 px-3 py-2.5 text-left"
+                  >
+                    <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${active ? 'border-cyanx/50 bg-cyanx/10 text-cyanx' : 'border-frost/15 bg-ink/40 text-frost/55'}`}>
+                      <Icon name={item.icon} className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className={`text-[12.5px] font-semibold leading-snug ${active ? 'text-cyanx' : 'text-frost/90'}`}>
+                          {item.label}
+                        </span>
+                        <span className="chip px-1.5 py-0 text-[10px]">{item.status}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] leading-relaxed text-frost/45">{item.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="tabpanel"
+              id="follow-up-panel-letter"
+              aria-labelledby="follow-up-tab-letter"
+              hidden={tab !== 'letter'}
+              className="mt-4 border-t border-frost/10 pt-4"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violetx/45 bg-violetx/10 text-violetx">
-                  <Icon name="sparkles" className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="hud-kicker text-[10px] text-violetx/90">NEXT STEP // 后续调研入口 · 自愿参与</div>
-                  <h2 className="text-[15px] font-semibold tracking-wide text-frost">继续聊聊？还有三件可以选做的事</h2>
-                </div>
-              </div>
-              <p className="mt-2 text-[12px] leading-relaxed text-frost/60">
-                CELL-01　还有什么想留给未来的我吗？你也可以直接带走这份档案。三项独立选填，不影响主线进度。
-              </p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                <button
-                  type="button"
-                  onClick={() => scrollToFollowUp('archive-letter')}
-                  data-testid="follow-up-nav-letter"
-                  className="option-card flex flex-col gap-1.5"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
-                      <Icon name="bookmark" className="h-3.5 w-3.5 text-cyanx" />
-                      给未来科研伙伴的一封信
-                    </span>
-                    <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{letterStatus}</span>
-                  </span>
-                  <span className="text-[11.5px] leading-relaxed text-frost/55">写下想对未来的 CELL-01 说的话（选填）</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToFollowUp('archive-interview')}
-                  data-testid="follow-up-nav-interview"
-                  className="option-card flex flex-col gap-1.5"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
-                      <Icon name="handshake" className="h-3.5 w-3.5 text-cyanx" />
-                      后续访谈参与意愿
-                    </span>
-                    <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{willingStatus}</span>
-                  </span>
-                  <span className="text-[11.5px] leading-relaxed text-frost/55">只记录意愿，不收集联系方式</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToFollowUp('archive-feedback')}
-                  data-testid="follow-up-nav-feedback"
-                  className="option-card flex flex-col gap-1.5"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
-                      <Icon name="message-square" className="h-3.5 w-3.5 text-cyanx" />
-                      网站使用体验反馈
-                    </span>
-                    <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{feedbackStatus}</span>
-                  </span>
-                  <span className="text-[11.5px] leading-relaxed text-frost/55">告诉我们哪里好、哪里可以更好</span>
-                </button>
-              </div>
-            </section>
-
-            <div className="mt-3 space-y-3">
-              <div id="archive-letter" tabIndex={-1} className="scroll-mt-4">
-                <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-              </div>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div id="archive-interview" tabIndex={-1} className="scroll-mt-4">
-                  <InterviewWillingPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-                </div>
-                <div id="archive-feedback" tabIndex={-1} className="scroll-mt-4">
-                  <SiteFeedbackPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-                </div>
-              </div>
+              <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
             </div>
-          </>
+            <div
+              role="tabpanel"
+              id="follow-up-panel-interview"
+              aria-labelledby="follow-up-tab-interview"
+              hidden={tab !== 'interview'}
+              className="mt-4 border-t border-frost/10 pt-4"
+            >
+              <InterviewWillingPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+            </div>
+            <div
+              role="tabpanel"
+              id="follow-up-panel-feedback"
+              aria-labelledby="follow-up-tab-feedback"
+              hidden={tab !== 'feedback'}
+              className="mt-4 border-t border-frost/10 pt-4"
+            >
+              <SiteFeedbackPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+            </div>
+          </section>
         )}
 
-        {/* CELL-01 的结束语 */}
-        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
-          <SectionHeader icon="message-square" kicker="CLOSING // CELL-01" title="CELL-01 的结束语" />
-          <p className="mt-3 text-[13.5px] leading-relaxed text-frost/85">{profile.closingMessage}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-frost/10 pt-2.5 text-[11px] text-frost/40">
-            <span className="h-1.5 w-1.5 rounded-full bg-cyanx" />
-            <span>本次体验中的实验、预测与事件均为虚构科研模拟。</span>
-          </div>
-        </HoloPanel>
-
+        {/* 保存与分享 */}
         {!readOnly && (
-          <HoloPanel strong brackets className="mt-3 px-4 py-4 sm:px-5">
-            <SectionHeader
-              icon="download"
-              kicker="SAVE & SHARE"
-              title="保存与分享我的协作档案"
-              right={<span className="chip">本机生成</span>}
-            />
-            <p className="mt-2 text-[12px] leading-relaxed text-frost/55">
-              图片与分享摘要不含留言、访谈意愿和反馈。个人档案 JSON 包含你的会话与选填内容，请妥善保管。
+          <section data-testid="archive-share" className="mt-5 border-t border-cyanx/15 pt-4">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <div className="hud-kicker">SAVE & SHARE // 本机生成</div>
+                <h2 className="mt-0.5 text-[15px] font-semibold tracking-wide text-frost">保存与分享这份结果</h2>
+              </div>
+              <span className="text-[10.5px] text-frost/40">不含选填文字与联系方式</span>
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/50">
+              结果图片与分享摘要只包含科研风格结果、研究方向与信任轨迹，不含信件、访谈意愿、联系方式及反馈文字。
+              个人档案 JSON 包含完整会话与全部选填内容，请妥善保管。
             </p>
             {manualCopy && (
               <textarea
-                className="holo-input mt-3 w-full"
+                className="holo-input mt-3 w-full text-[12.5px]"
                 aria-label="档案摘要，可手动选择复制"
                 value={buildArchiveSummaryText(profile)}
                 onFocus={(event) => event.target.select()}
-                rows={6}
+                rows={7}
                 readOnly
               />
             )}
@@ -1241,16 +1524,14 @@ function ArchiveView(): JSX.Element {
                 返回封面
               </HoloButton>
             </div>
-            <p className="mt-2.5 text-[11px] leading-relaxed text-frost/40">
-              「再体验一次」会创建新任务，重新征求同意。返回封面会保留已完成的档案。
+            <p className="mt-2 text-[10.5px] leading-relaxed text-frost/40">
+              「再体验一次」会创建新任务并重新征求同意；返回封面会保留已完成的记录。
             </p>
-          </HoloPanel>
+          </section>
         )}
 
-        <footer className="mt-5 flex flex-col gap-1.5 border-t border-frost/10 pt-3 text-[11px] leading-relaxed text-frost/40 sm:flex-row sm:items-center sm:justify-between">
-          <span>
-            本档案仅回顾本次虚构科研模拟中的选择。
-          </span>
+        <footer className="mt-5 flex flex-col gap-1.5 border-t border-frost/10 pt-3 text-[11px] leading-relaxed text-frost/40 sm:flex-row sm:items-start sm:justify-between">
+          <span>本次体验中的实验、预测与事件均为虚构科研模拟；匹配结果仅为趣味性反馈，不属于科学人格测评。</span>
           <span className="hud-number shrink-0">SESSION {profile.sessionId}</span>
         </footer>
       </div>
@@ -1262,6 +1543,64 @@ function ArchiveView(): JSX.Element {
         unlockedIds={KNOWLEDGE_CARDS.map((card) => card.id)}
         direction={profile.direction}
       />
+
+      <Modal
+        open={licenseOpen}
+        onClose={() => setLicenseOpen(false)}
+        kicker="PORTRAIT CREDITS // 当前匹配科学家"
+        title="肖像来源与许可"
+        size="lg"
+      >
+        <div data-testid="portrait-license-modal" className="space-y-3 text-[12.5px] leading-relaxed text-frost/75">
+          <p>
+            本页展示的肖像是「{match.name}」（{match.title}）的公开历史照片，已下载到本站本地托管，便于稳定加载与合规署名。
+          </p>
+          <dl className="space-y-2 border-l-2 border-cyanx/40 bg-ink/35 px-3 py-2.5 text-[12px]">
+            <div>
+              <dt className="inline text-frost/45">作者：</dt>
+              <dd className="inline text-frost/90">{scientist.portrait.author}</dd>
+            </div>
+            <div>
+              <dt className="inline text-frost/45">许可：</dt>
+              <dd className="inline">
+                <a
+                  href={scientist.portrait.licenseUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="text-cyanx underline decoration-cyanx/30 underline-offset-2"
+                >
+                  {scientist.portrait.license}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="inline text-frost/45">来源：</dt>
+              <dd className="inline">
+                <a
+                  href={scientist.portrait.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="break-all text-cyanx underline decoration-cyanx/30 underline-offset-2"
+                >
+                  {scientist.portrait.sourceLabel}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="inline text-frost/45">改动说明：</dt>
+              <dd className="inline">{scientist.portrait.note}</dd>
+            </div>
+            <div>
+              <dt className="inline text-frost/45">本地文件：</dt>
+              <dd className="inline break-all font-mono text-[11px] text-frost/55">assets/scientists/{scientist.portrait.file}</dd>
+            </div>
+          </dl>
+          <p className="text-[11px] leading-relaxed text-frost/45">
+            结果页仅展示本次匹配的一位科学家。其余候选肖像同样来自 Wikimedia Commons，完整署名、许可与改动说明记录在项目 README 中。
+          </p>
+        </div>
+      </Modal>
+
       {notice && (
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4">
           <div

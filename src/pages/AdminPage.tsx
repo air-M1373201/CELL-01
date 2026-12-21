@@ -350,7 +350,7 @@ function SessionsTable({
       <table className="w-full min-w-[860px] border-collapse text-left text-[12px]">
         <thead>
           <tr className="border-b border-frost/15 text-[11px] text-frost/50">
-            <th className="py-2 pr-3 font-medium">匿名编号</th>
+            <th className="py-2 pr-3 font-medium">任务编号</th>
             <th className="py-2 pr-3 font-medium">来源</th>
             <th className="py-2 pr-3 font-medium">状态</th>
             <th className="py-2 pr-3 font-medium">作答进度</th>
@@ -403,7 +403,7 @@ function SessionsTable({
                 </td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">
                   {followWilling === 'yes'
-                    ? '愿意访谈'
+                    ? s.followUp?.contact ? '愿意访谈 · 已留联系方式' : '愿意访谈'
                     : followWilling === 'unsure'
                       ? '暂不确定'
                       : followWilling === 'no'
@@ -662,7 +662,7 @@ export default function AdminPage(): JSX.Element {
             <div className="hud-kicker">RESEARCH CONSOLE // 研究人员入口</div>
             <h1 className="font-display mt-2 text-xl font-bold tracking-wide text-frost">调研数据管理页</h1>
             <p className="mt-2 text-[12.5px] leading-relaxed text-frost/65">
-              本页面面向 iGEM 团队成员与研究人员，用于查看匿名调研数据、统计各题分布与导出结果。玩家端与管理端相互分离，请使用访问口令进入。
+              本页面面向 iGEM 团队成员与研究人员，用于查看调研数据、统计各题分布与导出结果。玩家端与管理端相互分离，请使用访问口令进入。
             </p>
             <a className="mt-3 inline-block text-[13px] text-cyan-300 underline underline-offset-4" href="./demo.html" target="_blank" rel="noopener noreferrer">
               打开后台演示（仅模拟数据，无需口令） ↗
@@ -1034,10 +1034,14 @@ export default function AdminPage(): JSX.Element {
                     <span className="chip">访谈意愿 {stats.followUp.willingSubmitted} 份</span>
                     <span className="chip">体验反馈 {stats.followUp.feedbackSubmitted} 份</span>
                     <span className="chip">愿意访谈 {stats.followUp.willingYes}</span>
+                    <span className="chip">已留联系方式 {stats.followUp.contactSubmitted}</span>
                     <span className="chip">暂不确定 {stats.followUp.willingUnsure}</span>
                     <span className="chip">暂不愿意 {stats.followUp.willingNo}</span>
                   </div>
                 </div>
+                <p className="mt-1.5 text-[10.5px] leading-relaxed text-frost/40">
+                  联系方式仅在参与者愿意参加访谈并勾选知情同意后自愿填写，只用于后续访谈联络；请勿公开或用于其他用途。
+                </p>
                 {stats.followUp.feedbacks.length === 0 ? (
                   <p className="mt-3 text-xs text-frost/45">暂无访谈意愿或体验反馈。</p>
                 ) : (
@@ -1054,6 +1058,12 @@ export default function AdminPage(): JSX.Element {
                         <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-frost/85">
                           {f.feedback.trim() ? f.feedback : '未填写文字反馈。'}
                         </p>
+                        {f.contact && (
+                          <p className="mt-1.5 border-t border-frost/10 pt-1.5 text-[11.5px] text-frost/70">
+                            访谈联系方式：<span className="select-all font-medium text-cyanx">{f.contact}</span>
+                            {f.contactAt && <span className="ml-2 text-[10.5px] text-frost/40">同意并保存于 {fmtDateTime(f.contactAt)}</span>}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1066,10 +1076,10 @@ export default function AdminPage(): JSX.Element {
               <HoloPanel className="px-4 py-4 sm:px-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="hud-kicker">SESSIONS // 匿名会话明细</div>
+                    <div className="hud-kicker">SESSIONS // 会话明细</div>
                     <h2 className="mt-0.5 text-base font-semibold text-frost">会话记录（{stats.sessions.length}）</h2>
                   </div>
-                  <span className="text-[11px] text-frost/40">点击匿名任务编号可查看答案。已完成档案仅供查阅。</span>
+                  <span className="text-[11px] text-frost/40">点击任务编号可查看答案。已完成档案仅供查阅。</span>
                 </div>
                 <div className="mt-3">
                   <SessionsTable sessions={stats.sessions} onViewArchive={handleViewArchive} />
@@ -1084,7 +1094,7 @@ export default function AdminPage(): JSX.Element {
             数据存储：未配置后端时保存在本机浏览器 LocalStorage（键名 {STORAGE_KEYS.sessions} / {STORAGE_KEYS.responses}）；配置 VITE_SURVEY_API_URL 后将同步至调研后端。
           </span>
           <span>
-            安全提示：本页口令门仅为本地演示实现；正式部署必须启用服务端访问控制，并遵循匿名化与数据最小化原则。作答明细列定义见 README「数据说明」。
+            安全提示：本页口令门仅为本地演示实现；正式部署必须启用服务端访问控制，并遵循数据最小化原则。访谈联系方式仅用于联络并需妥善保管。作答明细列定义见 README「统计与导出」。
           </span>
         </footer>
       </div>

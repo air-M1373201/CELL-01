@@ -108,6 +108,9 @@ function question(
 
 export const ARCHIVE_LETTER_QUESTION_ID = 'Q09' as const;
 
+/** Single voluntary contact channel for interview follow-up, only after opting in. */
+export const INTERVIEW_CONTACT_MAX_LENGTH = 120;
+
 export const QUESTIONS: QuestionDef[] = [
   question('Q01', 'ch1', '四封合作邀请', 'expectation', 'single',
     '如果虚拟细胞技术能够进一步发展，你最希望它优先应用于以下哪个领域？',
