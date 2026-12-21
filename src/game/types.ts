@@ -14,9 +14,7 @@ export type CellState = 'idle' | 'talking' | 'thinking' | 'analyzing' | 'alert' 
 
 export type Speaker = 'cell' | 'researcher' | 'system';
 
-export type KnowledgeId = 'k01' | 'k02' | 'k03' | 'k04' | 'k05' | 'k06' | 'k07' | 'r01';
-
-export type KnowledgeCategory = 'general' | 'research';
+export type KnowledgeId = 'k01' | 'k02' | 'k05' | 'k07';
 
 export type OrganelleId = 'nucleus' | 'mitochondrion' | 'membrane';
 

@@ -5,7 +5,7 @@ import { useGameStore } from '../game/store';
 import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { SyncStatus } from '../components/ui/SyncStatus';
-import { KNOWLEDGE_CARDS, getUnlockedCardIds } from '../data/knowledge';
+import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, getUnlockedCardIds } from '../data/knowledge';
 import { COMPLETE_NODE_ID, completedQuestions, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
@@ -17,6 +17,7 @@ import type { StageCharacter } from '../components/characters/placements';
 import {
   ChapterIntro,
   ExitConfirm,
+  KnowledgeCardModal,
   ScienceBoxModal,
   StoryMenu,
 } from '../components/story/StoryOverlays';
@@ -42,7 +43,12 @@ export default function StoryPage(): JSX.Element {
   const sfx = useSfx();
 
   const [scienceBoxOpen, setScienceBoxOpen] = useState(false);
-  const [scienceBoxFocus, setScienceBoxFocus] = useState<KnowledgeId | null>(null);
+  const [cardModal, setCardModal] = useState<{
+    id: KnowledgeId;
+    mode: 'auto' | 'optional';
+    action?: 'advance' | 'reveal';
+  } | null>(null);
+  const closingCardRef = useRef(false);
   const [boxPulse, setBoxPulse] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
@@ -101,13 +107,7 @@ export default function StoryPage(): JSX.Element {
 
   const onIntroDone = useCallback(() => setIntro(null), []);
 
-  const openScienceBox = useCallback(
-    (focus: KnowledgeId | null = null) => {
-      setScienceBoxFocus(focus);
-      setScienceBoxOpen(true);
-    },
-    [],
-  );
+  const openScienceBox = useCallback(() => setScienceBoxOpen(true), []);
 
   const handleAdvance = useCallback(async () => {
     if (advancing) return;
@@ -120,6 +120,64 @@ export default function StoryPage(): JSX.Element {
       setAdvancing(false);
     }
   }, [advancing, node, advance, sfx]);
+
+  const openAutoCard = useCallback(
+    (id: KnowledgeId, action: 'advance' | 'reveal') => {
+      setCardModal((prev) => prev ?? { id, mode: 'auto', action });
+      void markCardOpened(id);
+      sfx('open');
+    },
+    [markCardOpened, sfx],
+  );
+
+  const openOptionalCard = useCallback(
+    (id: KnowledgeId) => {
+      if (!KNOWLEDGE_MAP[id] || !unlockedIds.includes(id)) return;
+      setCardModal((prev) => prev ?? { id, mode: 'optional' });
+      sfx('open');
+      void markCardOpened(id);
+    },
+    [markCardOpened, sfx, unlockedIds],
+  );
+
+  useEffect(() => {
+    if (cardModal) closingCardRef.current = false;
+  }, [cardModal]);
+
+  const handleDialogueAdvance = useCallback(() => {
+    if (advancing) return;
+    const cardId = node?.knowledgeCards[0];
+    if (cardId && KNOWLEDGE_MAP[cardId] && !session?.cardsOpened?.includes(cardId)) {
+      openAutoCard(cardId, 'advance');
+      return;
+    }
+    void handleAdvance();
+  }, [advancing, node, session?.cardsOpened, openAutoCard, handleAdvance]);
+
+  const handleDialogueReveal = useCallback(() => {
+    const cardId = node?.knowledgeCards[0];
+    if (cardId && KNOWLEDGE_MAP[cardId] && !session?.cardsOpened?.includes(cardId)) {
+      openAutoCard(cardId, 'reveal');
+      return;
+    }
+    sfx('tap');
+    void revealDecision();
+  }, [node, session?.cardsOpened, openAutoCard, sfx, revealDecision]);
+
+  const closeCardModal = useCallback(() => {
+    if (!cardModal || closingCardRef.current) return;
+    closingCardRef.current = true;
+    const { action, mode } = cardModal;
+    sfx('close');
+    setCardModal(null);
+    if (mode !== 'auto') return;
+    if (action === 'reveal') {
+      sfx('tap');
+      void revealDecision();
+    } else {
+      void handleAdvance();
+    }
+  }, [cardModal, sfx, handleAdvance, revealDecision]);
 
   const handleSettingsChange = (patch: Partial<GameSettings>) => {
     updateSettings(patch);
@@ -220,10 +278,10 @@ export default function StoryPage(): JSX.Element {
               data-science-box-anchor="true"
               data-science-box-count={unlockedIds.length}
               aria-label={`打开科普箱（已解锁 ${unlockedIds.length}/${KNOWLEDGE_CARDS.length} 张）`}
-              title="科普箱 · 已解锁的科普卡片与科研档案"
+              title="科普箱 · 已解锁的科普卡片"
               onClick={() => {
                 sfx('open');
-                openScienceBox(null);
+                openScienceBox();
               }}
               className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[12px] transition-all duration-300 sm:px-2.5 ${
                 boxPulse
@@ -267,7 +325,7 @@ export default function StoryPage(): JSX.Element {
           </section>
           <section className="scroll-thin flex min-h-0 flex-col lg:overflow-y-auto lg:pb-2 lg:pr-1">
             <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
-              <InteractionSwitch key={node.id} node={node} openCard={openScienceBox} />
+              <InteractionSwitch key={node.id} node={node} openCard={openOptionalCard} />
             </div>
           </section>
         </main>
@@ -299,7 +357,7 @@ export default function StoryPage(): JSX.Element {
             ) : (
               <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
 
-                <InteractionSwitch key={node.id} node={node} openCard={openScienceBox} />
+                <InteractionSwitch key={node.id} node={node} openCard={openOptionalCard} />
               </div>
             )}
           </section>
@@ -312,11 +370,8 @@ export default function StoryPage(): JSX.Element {
             ctx={ctx}
             typewriterEnabled={settings.typewriter}
             reducedMotion={settings.reducedMotion}
-            onAdvance={() => void handleAdvance()}
-            onRevealDecision={() => {
-              sfx('tap');
-              void revealDecision();
-            }}
+            onAdvance={handleDialogueAdvance}
+            onRevealDecision={handleDialogueReveal}
             advancing={advancing}
           />
         </main>
@@ -329,7 +384,7 @@ export default function StoryPage(): JSX.Element {
         onChange={handleSettingsChange}
         onOpenScienceBox={() => {
           sfx('open');
-          openScienceBox(null);
+          openScienceBox();
         }}
         onExit={() => setExitOpen(true)}
       />
@@ -339,10 +394,23 @@ export default function StoryPage(): JSX.Element {
           sfx('close');
           setScienceBoxOpen(false);
         }}
-        focusId={scienceBoxFocus}
         unlockedIds={unlockedIds}
         onRead={markCardOpened}
         direction={ctx.direction}
+        branch={ctx.branch}
+      />
+      <KnowledgeCardModal
+        open={Boolean(cardModal)}
+        card={cardModal ? KNOWLEDGE_MAP[cardModal.id] : null}
+        direction={ctx.direction}
+        branch={ctx.branch}
+        onClose={closeCardModal}
+        primaryLabel={cardModal ? KNOWLEDGE_MAP[cardModal.id].continueLabel : undefined}
+        hint={
+          cardModal?.mode === 'optional'
+            ? '选读内容；关闭后回到研究报告，不影响作答与后续剧情。'
+            : '关闭卡片后也会继续当前剧情。'
+        }
       />
       <ExitConfirm
         open={exitOpen}

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../../game/store';
 import { getQuestion, REPORT_INFO_ITEMS, TRUST_STAGES } from '../../data/questions';
 import { DIRECTIONS, PREDICTION } from '../../data/directions';
 import type { KnowledgeId, QuestionId } from '../../game/types';
+import { Icon } from '../ui/Icon';
 import { HoloButton } from '../ui/Holo';
 import { useSfx } from '../../hooks/useSfx';
 import { ConfirmBar, InteractionFrame, SelectableCard, useSubmitGuard } from './parts';
@@ -53,10 +54,25 @@ export function Report({ openCard }: { openCard: OpenCard }) {
   const { guard, submitting, error } = useSubmitGuard();
   const reduced = useGameStore((s) => s.settings.reducedMotion);
   const sfx = useSfx();
+  const [reportExpanded, setReportExpanded] = useState(false);
+  useEffect(() => {
+    if (!answer) {
+      setReportExpanded(false);
+      return;
+    }
+    if (reduced) {
+      setReportExpanded(true);
+      return;
+    }
+    setReportExpanded(false);
+    // 其余三项在 650ms 后淡入 240ms；全部展开后再给出选读入口。
+    const timer = window.setTimeout(() => setReportExpanded(true), 920);
+    return () => window.clearTimeout(timer);
+  }, [answer, reduced]);
   if (!answer) return <SingleChoice id="Q05" />;
   const order = answer.answerData.presentationOrder as string[];
   return (
-    <div className="space-y-3" data-testid="full-report">
+    <div className="space-y-3" data-testid="full-report" data-report-expanded={reportExpanded}>
       <h2 className="text-sm font-semibold text-cyanx">{direction && DIRECTIONS[direction].title} · 细胞恢复过程中的通路活动</h2>
       <p className="text-sm leading-relaxed text-frost">我的初步预测是，{PREDICTION}</p>
       <p className="text-xs text-frost/70">模拟预测，尚未独立验证。</p>
@@ -72,10 +88,32 @@ export function Report({ openCard }: { openCard: OpenCard }) {
           </section>
         );
       })}
-      <div className="flex flex-wrap gap-2">
-        <HoloButton size="sm" icon="scroll-text" onClick={() => openCard('r01')}>查看初步档案</HoloButton>
-        <HoloButton size="sm" icon="book-open" onClick={() => openCard('k05')}>为什么叫黑盒</HoloButton>
-      </div>
+      {reportExpanded && (
+        <div
+          data-testid="blackbox-entry-panel"
+          className="border border-violetx/35 bg-violetx/[0.07] px-3 py-2.5"
+        >
+          <div className="flex items-start gap-2">
+            <Icon name="book-open" className="mt-0.5 h-4 w-4 shrink-0 text-violetx" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-medium text-frost">完整报告已全部展开</p>
+              <p className="mt-0.5 text-[11.5px] leading-relaxed text-frost/55">
+                想进一步分辨「预测结果」「数据依据」和模型的内部过程？这是选读内容，也可以直接提交审核。
+              </p>
+            </div>
+          </div>
+          <HoloButton
+            size="sm"
+            variant="secondary"
+            icon="scan-eye"
+            onClick={() => openCard('k05')}
+            data-testid="blackbox-entry"
+            className="mt-2 w-full sm:w-auto"
+          >
+            了解 AI 为什么像一个黑盒
+          </HoloButton>
+        </div>
+      )}
       <ConfirmBar label="提交审核" loading={submitting} hint={error ?? '初步报告已归档。'}
         onClick={() => void guard(async () => { sfx('advance'); await proceed(); })} />
     </div>

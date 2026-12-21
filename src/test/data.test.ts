@@ -13,8 +13,7 @@ import {
 import { CHAPTERS, CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { DIRECTION_OPTION_MAP, DIRECTION_ORDER, DIRECTIONS, PREDICTION } from '../data/directions';
 import {
-  GENERAL_CARDS, KNOWLEDGE_CARDS, KNOWLEDGE_MAP, RESEARCH_CARDS, getKnowledgeCategoryLabel,
-  getKnowledgeSummary, getResearchArchiveSections, getUnlockedCardIds,
+  KNOWLEDGE_CARDS, KNOWLEDGE_MAP, getKnowledgeSummary, getUnlockedCardIds,
 } from '../data/knowledge';
 import { getStoryContext } from '../game/branching';
 import { createAnswerForQuestion, type AnswerPayload } from '../game/recordBuilder';
@@ -272,58 +271,88 @@ describe('Story graph and report lock', () => {
 });
 
 describe('Chapters and optional reading', () => {
-  it('indexes all chapters, seven general cards and exactly one research archive', () => {
+  it('indexes all chapters and exactly four general science cards', () => {
     expect(CHAPTERS.map(c => c.id)).toEqual(['prologue', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ending']);
     for (const chapter of CHAPTERS) {
       expect(chapter.title.trim()).not.toBe('');
       expect(chapter.objective.trim()).not.toBe('');
     }
-    expect(KNOWLEDGE_CARDS.map(card => card.code)).toEqual(['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'R01']);
-    expect(GENERAL_CARDS.map(card => card.id)).toEqual(['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07']);
-    expect(RESEARCH_CARDS.map(card => card.id)).toEqual(['r01']);
-    expect(getKnowledgeCategoryLabel('general')).toBe('通用科普');
-    expect(getKnowledgeCategoryLabel('research')).toBe('研究档案');
+    expect(KNOWLEDGE_CARDS.map(card => card.code)).toEqual(['K01', 'K02', 'K05', 'K07']);
+    expect(KNOWLEDGE_CARDS.map(card => card.id)).toEqual(['k01', 'k02', 'k05', 'k07']);
+    expect(Object.keys(KNOWLEDGE_MAP)).toEqual(['k01', 'k02', 'k05', 'k07']);
+    const serialized = JSON.stringify(KNOWLEDGE_CARDS);
+    expect(serialized).not.toMatch(/K03|K04|K06|R01|k03|k04|k06|r01/);
     for (const card of KNOWLEDGE_CARDS) {
       expect(KNOWLEDGE_MAP[card.id]).toBe(card);
       expect(card.summary.trim()).not.toBe('');
       expect(card.title.trim()).not.toBe('');
       expect(card.tagline.trim()).not.toBe('');
+      expect(card.takeaway.trim()).not.toBe('');
+      expect(card.continueLabel.trim()).not.toBe('');
+      expect(card.sceneLead?.trim()).toBeTruthy();
+      expect(card.points.length).toBeGreaterThanOrEqual(2);
+      for (const point of card.points) {
+        expect(point.label.trim()).not.toBe('');
+        expect(point.text.trim()).not.toBe('');
+      }
     }
   });
 
-  it('unlocks reading only at the relevant answers and keeps later evidence out of early cards', () => {
-    expect(getUnlockedCardIds()).toEqual(['k04']);
-    expect(getUnlockedCardIds(makeTask(['Q01']).answers)).toEqual(['k01', 'k04']);
-    expect(getUnlockedCardIds(makeTask(['Q01', 'Q02', 'Q03-1']).answers)).toEqual(['k01', 'k04']);
-    expect(getUnlockedCardIds(makeTask(ids.slice(0, 5)).answers)).toEqual(['k01', 'k02', 'k04']);
-    const withReport = ['k01', 'k02', 'k03', 'k04', 'k05', 'r01'];
-    expect(getUnlockedCardIds(makeTask(ids.slice(0, 6)).answers)).toEqual(withReport);
-    expect(getUnlockedCardIds(makeTask(ids.slice(0, 10)).answers)).toEqual(withReport);
-    expect(getUnlockedCardIds(makeTask(ids).answers)).toEqual(KNOWLEDGE_CARDS.map(card => card.id));
-    for (const node of STORY_NODES) expect(node.knowledgeCards).toEqual([]);
+  it('unlocks cards only at the relevant answers and schedules the automatic scenes', () => {
+    expect(getUnlockedCardIds()).toEqual([]);
+    expect(getUnlockedCardIds(makeTask([]).answers)).toEqual([]);
+    expect(getUnlockedCardIds(makeTask(['Q01']).answers)).toEqual(['k01']);
+    expect(getUnlockedCardIds(makeTask(['Q01', 'Q02', 'Q03-1']).answers)).toEqual(['k01']);
+    expect(getUnlockedCardIds(makeTask(ids.slice(0, 5)).answers)).toEqual(['k01', 'k02']);
+    expect(getUnlockedCardIds(makeTask(ids.slice(0, 6)).answers)).toEqual(['k01', 'k02', 'k05']);
+    expect(getUnlockedCardIds(makeTask(ids.slice(0, 8)).answers)).toEqual(['k01', 'k02', 'k05']);
+    expect(getUnlockedCardIds(makeTask(ids.slice(0, 9)).answers)).toEqual(['k01', 'k02', 'k05', 'k07']);
+    expect(getUnlockedCardIds(makeTask(ids).answers)).toEqual(['k01', 'k02', 'k05', 'k07']);
+    expect(STORY_NODES.filter(node => node.knowledgeCards.length > 0).map(node => [node.id, node.knowledgeCards]))
+      .toEqual([['ch1_fb01', ['k01']], ['ch2_fb03', ['k02']], ['ch5_q07', ['k07']]]);
+    expect(STORY_NODE_MAP.ch1_fb01.next).toBe('ch1_q02');
+    expect(STORY_NODE_MAP.ch1_q02.kind).toBe('interaction');
+    expect(STORY_NODE_MAP.ch2_fb03.next).toBe('ch3_explore');
+    expect(STORY_NODE_MAP.ch5_q06_3.next).toBe('ch5_q07');
+    expect(STORY_NODE_MAP.ch5_q07.questionId).toBe('Q07');
+    expect(STORY_NODE_MAP.ch3_q05.knowledgeCards).toEqual([]);
+  });
+
+  it('keeps early cards free of later evidence and ties K01/K02 to the recent choices', () => {
     for (const direction of DIRECTION_ORDER) {
       const summary = getKnowledgeSummary(KNOWLEDGE_MAP.k01, direction);
+      expect(summary).toContain(DIRECTIONS[direction].title);
       expect(summary).toContain(DIRECTIONS[direction].example);
+      expect(KNOWLEDGE_MAP.k01.points.map(point => point.label + point.text).join('')).toContain('不是真实细胞的完全复制品');
       expect(summary).not.toMatch(/黑盒|第二组|调整后的模型/);
     }
     expect(getKnowledgeSummary(KNOWLEDGE_MAP.k01, null)).toBe(KNOWLEDGE_MAP.k01.summary);
     expect(getKnowledgeSummary(KNOWLEDGE_MAP.k01)).toBe(KNOWLEDGE_MAP.k01.summary);
+    expect(getKnowledgeSummary(KNOWLEDGE_MAP.k02)).toBe(KNOWLEDGE_MAP.k02.summary);
+    const task = makeTask(ids.slice(0, 5));
+    const k02Summary = getKnowledgeSummary(KNOWLEDGE_MAP.k02, task.branch.directionId, task.branch);
+    expect(k02Summary).toContain(getOptionLabel('Q03-1', 'C'));
+    expect(k02Summary).toContain(getOptionLabel('Q03-2', 'A'));
+    expect(k02Summary).toContain('能力与权限');
+    expect(k02Summary).not.toMatch(/黑盒|第二组|调整后的模型/);
+    expect(KNOWLEDGE_MAP.k02.points.map(point => point.label)).toEqual(['AI 能参与的事', '能不能自主执行']);
   });
 
-  it('archives the original evidence, prediction and limitations without later findings', () => {
-    const card = KNOWLEDGE_MAP.r01;
-    expect(card.category).toBe('research');
-    expect(card.after).toBe('Q05');
-    expect(card.summary).toContain('归档时尚未独立验证');
-    const sections = getResearchArchiveSections();
-    expect(sections.map(s => s.key)).toEqual(['basis', 'prediction', 'limits']);
-    expect(sections[0].text).toContain('恢复所用的时间');
-    expect(sections[1].text).toBe(PREDICTION);
-    expect(sections[2].text).toContain('只覆盖部分环境');
-    for (const section of sections) {
-      expect(section.icon.length).toBeGreaterThan(0);
-      expect(section.text).not.toMatch(/第一组|第二组|调整模型|我的预测出错/);
-    }
-    for (const direction of DIRECTION_ORDER) expect(getKnowledgeSummary(card, direction)).toBe(card.summary);
+  it('frames K05 as optional explainability reading and K07 as error-feedback-verification', () => {
+    expect(KNOWLEDGE_MAP.k01.title).toBe('虚拟细胞能做什么');
+    expect(KNOWLEDGE_MAP.k01.after).toBe('Q01');
+    expect(KNOWLEDGE_MAP.k02.title).toBe('当 AI 助手遇见虚拟细胞');
+    expect(KNOWLEDGE_MAP.k02.after).toBe('Q03-2');
+    expect(KNOWLEDGE_MAP.k05.title).toBe('AI 的黑盒');
+    expect(KNOWLEDGE_MAP.k05.after).toBe('Q05');
+    expect(KNOWLEDGE_MAP.k05.points.map(point => point.label)).toEqual(['预测结果', '数据依据', '内部过程']);
+    expect(KNOWLEDGE_MAP.k05.takeaway).toContain('可解释性');
+    expect(KNOWLEDGE_MAP.k07.title).toBe('模型如何从错误中学习');
+    expect(KNOWLEDGE_MAP.k07.after).toBe('Q06-3');
+    expect(KNOWLEDGE_MAP.k07.points.map(point => point.label)).toEqual(['发现错误', '调整模型', '独立验证']);
+    expect(KNOWLEDGE_MAP.k07.summary).toContain('第二组实验');
+    expect(KNOWLEDGE_MAP.k07.takeaway).toContain('不等于预测已经可靠');
+    expect(KNOWLEDGE_MAP.k07.takeaway).toContain('独立验证');
+    expect(KNOWLEDGE_MAP.k07.sceneLead).toContain('实验反馈');
   });
 });

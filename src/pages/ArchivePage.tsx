@@ -1542,9 +1542,9 @@ function ArchiveView(): JSX.Element {
       <ScienceBoxModal
         open={boxOpen}
         onClose={() => setBoxOpen(false)}
-        focusId={null}
         unlockedIds={KNOWLEDGE_CARDS.map((card) => card.id)}
         direction={profile.direction}
+        branch={target.branch}
       />
 
       <Modal

@@ -1,4 +1,4 @@
-import type { DialogueLine, GameSession, QuestionId, StoryContext, StoryNode } from '../game/types';
+import type { DialogueLine, GameSession, KnowledgeId, QuestionId, StoryContext, StoryNode } from '../game/types';
 import { EXECUTION_NOTES, REAUTH_NOTES, getUpgradeFeedbackLine } from '../game/branching';
 import { RESEARCH_TOPIC, PREDICTION } from './directions';
 import { MAIN_QUESTIONS, getQuestion } from './questions';
@@ -32,16 +32,17 @@ export const TRUST_EVIDENCE = {
 };
 
 function decision(id: string, questionId: QuestionId, visual: StoryNode['visual'],
-  dialogue: (ctx: StoryContext) => DialogueLine[]): StoryNode {
+  dialogue: (ctx: StoryContext) => DialogueLine[], knowledgeCards: KnowledgeId[] = []): StoryNode {
   const q = getQuestion(questionId);
   return { id, questionId, chapterId: q.chapterId, kind: 'interaction', visual,
-    cellState: 'talking', cellStatusLabel: '等待选择', sceneLabel: q.title, dialogue, knowledgeCards: [] };
+    cellState: 'talking', cellStatusLabel: '等待选择', sceneLabel: q.title, dialogue, knowledgeCards };
 }
 
 function feedback(id: string, chapterId: StoryNode['chapterId'], visual: StoryNode['visual'],
-  dialogue: StoryNode['dialogue'], primaryActionLabel: string): StoryNode {
+  dialogue: StoryNode['dialogue'], primaryActionLabel: string,
+  knowledgeCards: KnowledgeId[] = []): StoryNode {
   return { id, chapterId, kind: 'feedback', visual, cellState: 'talking', cellStatusLabel: '已记录',
-    sceneLabel: primaryActionLabel, dialogue, primaryActionLabel, knowledgeCards: [] };
+    sceneLabel: primaryActionLabel, dialogue, primaryActionLabel, knowledgeCards };
 }
 
 const flow: StoryNode[] = [
@@ -59,7 +60,7 @@ const flow: StoryNode[] = [
   feedback('ch1_fb01', 'ch1', 'invitations', ({ direction }) => [
     cell(direction!.reply), system('任务已建立。共同课题为“' + RESEARCH_TOPIC + '”'),
     cell('方向定了。出发前还有一次升级机会，帮我分配一下吧。'),
-  ], '规划系统升级'),
+  ], '规划系统升级', ['k01']),
   decision('ch1_q02', 'Q02', 'upgrade', () => [
     cell('现在，你有 4 个升级点，可以自由分配给以下五项能力。你可以重点强化某一项，也可以兼顾多项能力。你希望我优先提升哪些方面？'),
   ]),
@@ -71,7 +72,7 @@ const flow: StoryNode[] = [
   ]),
   feedback('ch2_fb03', 'ch2', 'permissions', () => [
     cell('协议签好了。接下来，我会按你给的权限行动。准备好看一看细胞了吗？'),
-  ], '进入虚拟细胞观察舱'),
+  ], '进入虚拟细胞观察舱', ['k02']),
   {
     id: 'ch3_explore', chapterId: 'ch3', kind: 'explore', visual: 'cell',
     cellState: 'idle', cellStatusLabel: '自由探索', sceneLabel: '虚拟细胞观察舱', knowledgeCards: [],
@@ -94,7 +95,7 @@ const flow: StoryNode[] = [
   decision('ch5_q06_3', 'Q06-3', 'prediction', () => TRUST_EVIDENCE['Q06-3']),
   decision('ch5_q07', 'Q07', 'permissions', () => [
     cell('从第一份报告到现在，我们一起看到了支持预测的证据，也遇到了例外。下一次，我们怎么分工？'),
-  ]),
+  ], ['k07']),
   feedback('ch5_fb07', 'ch5', 'permissions', ({ branch }) => [
     cell(REAUTH_NOTES[branch.reauthChoice!]), system('新协议已签署。你可以在任务结束后对照两份协议。'),
   ], '给未来的研究提建议'),

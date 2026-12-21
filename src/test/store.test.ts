@@ -74,7 +74,7 @@ describe('version 2 survey flow', () => {
     expect(rows).toHaveLength(11);
     expect(rows.every(row => row.schemaVersion === 2 && row.sessionId === current.id)).toBe(true);
     expect(rows.filter(row => row.questionId.startsWith('Q06')).map(row => row.trustScore)).toEqual([5, null, 4]);
-    expect(getUnlockedCardIds(current.answers)).toHaveLength(8);
+    expect(getUnlockedCardIds(current.answers)).toEqual(['k01', 'k02', 'k05', 'k07']);
     await next();
     expect(session().completedAt).toBe(current.completedAt);
     expect(await store().saveArchiveLetter(current.id, { answerText: '留言' })).toBeTruthy();
@@ -180,15 +180,24 @@ describe('version 2 survey flow', () => {
 
   it('distinguishes opening a card from unlocking it and never reveals future material', async () => {
     await begin();
-    expect(getUnlockedCardIds(session().answers)).toEqual(['k04']);
-    await store().markCardOpened('k07');
+    expect(getUnlockedCardIds(session().answers)).toEqual([]);
+    await store().markCardOpened('k01');
     expect(session().cardsOpened).toEqual([]);
     await answer('B');
+    expect(session().currentNodeId).toBe('ch1_fb01');
+    expect(getUnlockedCardIds(session().answers)).toEqual(['k01']);
+    await store().markCardOpened('k02');
+    await store().markCardOpened('k07');
+    expect(session().cardsOpened).toEqual([]);
     await store().markCardOpened('k01');
     await store().markCardOpened('k01');
     await store().hydrate();
     expect(session().cardsOpened).toEqual(['k01']);
+    expect(session().cardsSeen).toEqual(['k01']);
     expect(progress()).toBe(1);
+    expect(await surveyService.listResponses()).toHaveLength(1);
+    await next();
+    expect(session().currentNodeId).toBe('ch1_q02');
   });
 
   it('keeps no-concern exclusive and allows safeguard G alongside another option', () => {

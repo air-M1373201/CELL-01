@@ -79,7 +79,7 @@ export function ConsentPanel(): JSX.Element {
     {
       icon: 'book-open',
       title: '阅读辅助',
-      text: '科普卡片和研究档案会随剧情解锁，可随时打开查看，不影响当前剧情与作答。',
+      text: '4 张科普卡片会在对应剧情节点出现并收入「科普箱」，可随时回看，其中报告内的一张为选读内容。查阅不会影响当前剧情与作答。',
     },
   ];
 
