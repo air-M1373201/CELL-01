@@ -10,6 +10,7 @@ import { COMPLETE_NODE_ID, completedQuestions, getStoryNode } from '../data/stor
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
 import { SceneDialogue } from '../components/story/SceneDialogue';
+import { TrustDialogueScene } from '../components/story/TrustDialogueScene';
 import { getSceneCast, getStageLines } from '../components/story/stageScript';
 import { CharacterStage } from '../components/characters/CharacterStage';
 import type { StageCharacter } from '../components/characters/placements';
@@ -47,6 +48,7 @@ export default function StoryPage(): JSX.Element {
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [trustReadyFor, setTrustReadyFor] = useState<string | null>(null);
   const lastChapterRef = useRef<ChapterId | null>(null);
 
   const finished = session?.status === 'completed';
@@ -165,8 +167,10 @@ export default function StoryPage(): JSX.Element {
   const answered = completedQuestions(session.answers);
   const isAlert = node.cellState === 'alert';
   const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
-  const showDecision = canDecide && (session.decisionNodeId === node.id ||
-    (node.questionId === 'Q05' && !!session.answers.Q05) || node.questionId?.startsWith('Q06-'));
+  const isTrustQuestion = Boolean(node.questionId?.startsWith('Q06-'));
+  const trustDialogueActive = isTrustQuestion && trustReadyFor !== node.id;
+  const showDecision = canDecide && !trustDialogueActive && (session.decisionNodeId === node.id ||
+    (node.questionId === 'Q05' && !!session.answers.Q05) || isTrustQuestion);
   const isExploreDecision = showDecision && node.kind === 'explore';
 
   return (
@@ -266,6 +270,18 @@ export default function StoryPage(): JSX.Element {
               <InteractionSwitch key={node.id} node={node} openCard={openScienceBox} />
             </div>
           </section>
+        </main>
+      ) : trustDialogueActive ? (
+        /* 第六题：人物头顶气泡逐句推进，最后一句结束后进入作答界面 */
+        <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col">
+          <TrustDialogueScene
+            key={node.id}
+            node={node}
+            ctx={ctx}
+            typewriterEnabled={settings.typewriter}
+            reducedMotion={settings.reducedMotion}
+            onFinish={() => setTrustReadyFor(node.id)}
+          />
         </main>
       ) : showDecision ? (
         /* 答题阶段：角色立绘缩小退到场景一侧/上方，为题目与选项留出空间 */

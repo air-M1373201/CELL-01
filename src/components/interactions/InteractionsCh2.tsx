@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useGameStore } from '../../game/store';
 import { getQuestion, REPORT_INFO_ITEMS, TRUST_STAGES } from '../../data/questions';
 import { DIRECTIONS, PREDICTION } from '../../data/directions';
-import { TRUST_EVIDENCE, TRUST_INTRO } from '../../data/story';
 import type { KnowledgeId, QuestionId } from '../../game/types';
 import { HoloButton } from '../ui/Holo';
 import { useSfx } from '../../hooks/useSfx';
@@ -102,10 +101,6 @@ export function SingleChoice({ id }: { id: Extract<QuestionId, 'Q05' | 'Q07' | T
           <div className="text-xs text-cyanx" role="status">
             {id !== 'Q06-1' && '判断已记录 · '}研究进展 {TRUST_STAGES.indexOf(stage) + 1}/3
           </div>
-          {id === 'Q06-1' && <p>{TRUST_INTRO}</p>}
-          {TRUST_EVIDENCE[stage.questionId].map((line) => (
-            <p key={line.text}><strong className="text-cyanx">{line.speaker === 'cell' ? 'CELL-01' : line.speaker === 'researcher' ? '研究人员' : '系统'}　</strong>{line.text}</p>
-          ))}
           <p className="text-xs text-frost/65">请设想下一批数据来自从未见过的同类样本。</p>
         </div>
       )}
