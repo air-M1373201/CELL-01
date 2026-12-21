@@ -67,7 +67,7 @@ const flow: StoryNode[] = [
     cell(getUpgradeFeedbackLine(answers.Q02?.answerData.allocation)), system('升级计划已记录。', 'soft'),
   ], '进入协作协议'),
   decision('ch2_q03', 'Q03-1', 'permissions', () => [
-    cell('我想先听听，你希望我能独立做到哪一步。再由你决定，这次任务里哪些事可以交给我。'),
+    cell('开始研究之前，我们先确定一下分工：你希望我具备怎样的独立研究能力？在这次任务中，又有哪些工作可以由我自主完成？'),
   ]),
   feedback('ch2_fb03', 'ch2', 'permissions', () => [
     cell('协议签好了。接下来，我会按你给的权限行动。准备好看一看细胞了吗？'),

@@ -326,9 +326,8 @@ export function ProtocolChoice(): JSX.Element {
     } catch { setFailed(true); }
   };
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <h2 className="text-sm font-semibold text-cyanx">科研协作协议</h2>
-      <p className="text-xs leading-relaxed text-frost/70">两项可以选得不同。无论选哪种权限，所有操作都会留下记录。</p>
       {[first, second].map((q) => (
         <fieldset key={q.id}>
           <legend className="mb-2 text-sm font-semibold leading-relaxed text-frost">
@@ -346,7 +345,7 @@ export function ProtocolChoice(): JSX.Element {
       {failed && <p role="alert">草稿未能保存，请在刷新前完成签署。</p>}
       {error && <p role="alert">{error}</p>}
       <ConfirmBar label="签署科研协作协议" icon="scroll-text" disabled={!ready} loading={submitting}
-        hint={ready ? '确认后将同时保存两项选择。' : '请分别选择理想能力和实际权限。'}
+        hint={ready ? '确认后将同时保存两项选择。' : undefined}
         onClick={() => void guard(async () => {
           sfx('seal');
           await sign(draft[first.id], draft[second.id]);
