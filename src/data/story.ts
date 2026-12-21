@@ -59,7 +59,7 @@ const flow: StoryNode[] = [
     cell('方向定了。出发前还有一次升级机会，帮我分配一下吧。'),
   ], '规划系统升级'),
   decision('ch1_q02', 'Q02', 'upgrade', () => [
-    cell('这五项能力我都有一些基础。你手上有 4 个升级点，可以集中用，也可以分开用。'),
+    cell('现在，你有 4 个升级点，可以自由分配给以下五项能力。你可以重点强化某一项，也可以兼顾多项能力。你希望我优先提升哪些方面？'),
   ]),
   feedback('ch1_fb02', 'ch1', 'upgrade', ({ answers }) => [
     cell(getUpgradeFeedbackLine(answers.Q02?.answerData.allocation)), system('升级计划已记录。'),
