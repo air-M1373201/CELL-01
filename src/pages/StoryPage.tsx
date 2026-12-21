@@ -6,11 +6,12 @@ import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { SyncStatus } from '../components/ui/SyncStatus';
 import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, getUnlockedCardIds } from '../data/knowledge';
-import { COMPLETE_NODE_ID, completedQuestions, getStoryNode } from '../data/story';
+import { COMPLETE_NODE_ID, PREDICTION_CONFLICT_NODE_ID, completedQuestions, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
 import { SceneDialogue } from '../components/story/SceneDialogue';
 import { TrustDialogueScene } from '../components/story/TrustDialogueScene';
+import { PredictionConflictFx } from '../components/story/PredictionConflictFx';
 import { getSceneCast, getStageLines } from '../components/story/stageScript';
 import { CharacterStage } from '../components/characters/CharacterStage';
 import type { StageCharacter } from '../components/characters/placements';
@@ -53,9 +54,12 @@ export default function StoryPage(): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
+  const [chapterIntroChecked, setChapterIntroChecked] = useState<ChapterId | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [trustReadyFor, setTrustReadyFor] = useState<string | null>(null);
   const lastChapterRef = useRef<ChapterId | null>(null);
+  const [conflictFx, setConflictFx] = useState(false);
+  const conflictFxPlayedRef = useRef<string | null>(null);
 
   const finished = session?.status === 'completed';
   const node = useMemo(
@@ -65,6 +69,12 @@ export default function StoryPage(): JSX.Element {
   const ctx = useMemo(() => (session && node ? getStoryContext(session) : null), [session, node]);
   const stageLines = useMemo(() => (node && ctx ? getStageLines(node, ctx) : null), [node?.id]);
   const cast = useMemo<StageCharacter[]>(() => (stageLines ? getSceneCast(stageLines) : ['player']), [stageLines]);
+
+  const chapterId = node?.chapterId ?? null;
+  const chapterIntroReady = chapterId !== null && chapterIntroChecked === chapterId && intro === null;
+  const isTrustQuestion = Boolean(node?.questionId?.startsWith('Q06-'));
+  const trustDialogueActive = Boolean(node && isTrustQuestion && trustReadyFor !== node.id);
+  const isPredictionConflictNode = Boolean(node && node.id === PREDICTION_CONFLICT_NODE_ID && trustDialogueActive);
 
   const unlockedIds = useMemo(() => getUnlockedCardIds(session?.answers), [session?.answers]);
   const lastCount = useRef(unlockedIds.length);
@@ -90,7 +100,6 @@ export default function StoryPage(): JSX.Element {
     return () => window.clearTimeout(timer);
   }, [boxPulse]);
 
-  const chapterId = node?.chapterId ?? null;
   useEffect(() => {
     if (!chapterId) return;
     if (chapterId === lastChapterRef.current) return;
@@ -103,9 +112,34 @@ export default function StoryPage(): JSX.Element {
         sfx('open');
       }
     }
+    setChapterIntroChecked(chapterId);
   }, [chapterId, sfx]);
 
   const onIntroDone = useCallback(() => setIntro(null), []);
+
+  // 预测被推翻的演出：等章节过场完全退场后再开始，期间锁住剧情推进
+  useEffect(() => {
+    if (!isPredictionConflictNode || !chapterIntroReady || !node) return;
+    if (conflictFxPlayedRef.current === node.id) return;
+    const delay = settings.reducedMotion ? 0 : 360;
+    const start = window.setTimeout(() => {
+      if (conflictFxPlayedRef.current === node.id) return;
+      conflictFxPlayedRef.current = node.id;
+      setConflictFx(true);
+      sfx('alert');
+    }, delay);
+    return () => window.clearTimeout(start);
+  }, [isPredictionConflictNode, chapterIntroReady, node, settings.reducedMotion, sfx]);
+
+  useEffect(() => {
+    if (!conflictFx) return;
+    const timer = window.setTimeout(() => setConflictFx(false), settings.reducedMotion ? 1600 : 1700);
+    return () => window.clearTimeout(timer);
+  }, [conflictFx, settings.reducedMotion]);
+
+  useEffect(() => {
+    if (!isPredictionConflictNode) setConflictFx(false);
+  }, [isPredictionConflictNode]);
 
   const openScienceBox = useCallback(() => setScienceBoxOpen(true), []);
 
@@ -224,16 +258,20 @@ export default function StoryPage(): JSX.Element {
         : chapter.title;
   const answered = completedQuestions(session.answers);
   const isAlert = node.cellState === 'alert';
+  const screenAlert = isAlert || conflictFx;
   const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
-  const isTrustQuestion = Boolean(node.questionId?.startsWith('Q06-'));
-  const trustDialogueActive = isTrustQuestion && trustReadyFor !== node.id;
   const showDecision = canDecide && !trustDialogueActive && (session.decisionNodeId === node.id ||
     (node.questionId === 'Q05' && !!session.answers.Q05) || isTrustQuestion);
   const isExploreDecision = showDecision && node.kind === 'explore';
 
   return (
-    <div className="relative flex h-[100dvh] flex-col overflow-hidden">
-      <LabEnvironment alert={isAlert} />
+    <div
+      className={`relative flex h-[100dvh] flex-col overflow-hidden ${
+        conflictFx && !settings.reducedMotion ? 'prediction-shake' : ''
+      }`}
+      data-prediction-fx={conflictFx || undefined}
+    >
+      <LabEnvironment alert={screenAlert} />
 
       {/* 顶部：章节名 + 进度 + 科普箱入口 + 二级菜单入口 */}
       <header className="relative z-30 shrink-0">
@@ -243,7 +281,7 @@ export default function StoryPage(): JSX.Element {
         />
         <div className="relative mx-auto flex h-14 w-full max-w-[1440px] items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isAlert ? 'animate-pulse bg-alertx' : 'bg-cyanx'}`} />
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${screenAlert ? 'animate-pulse bg-alertx' : 'bg-cyanx'}`} />
             <span className="min-w-0 truncate text-[13px] font-medium tracking-wide text-frost/90 sm:text-sm">
               {chapterLabel}
             </span>
@@ -338,6 +376,8 @@ export default function StoryPage(): JSX.Element {
             ctx={ctx}
             typewriterEnabled={settings.typewriter}
             reducedMotion={settings.reducedMotion}
+            locked={conflictFx}
+            reaction={conflictFx ? 'prediction-conflict' : null}
             onFinish={() => setTrustReadyFor(node.id)}
           />
         </main>
@@ -424,6 +464,12 @@ export default function StoryPage(): JSX.Element {
       />
 
 
+
+      <AnimatePresence>
+        {conflictFx && (
+          <PredictionConflictFx key={`conflict-fx-${node.id}`} reducedMotion={settings.reducedMotion} />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {intro && (

@@ -198,7 +198,16 @@ export default function CoverPage(): JSX.Element {
               虚拟细胞 · 沉浸式科研体验
             </p>
 
-            <div className="mt-8 flex flex-col items-stretch gap-2 sm:mt-10 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center lg:justify-start">
+            <div data-testid="scientist-teaser" className="mx-auto mt-6 max-w-md sm:mt-8 lg:mx-0">
+              <p className="text-[15px] font-medium tracking-wide text-frost/90 sm:text-[17px]">
+                如果你是一位科学家，<span className="text-cyanx">你会是谁？</span>
+              </p>
+              <p className="mt-1.5 text-[12px] tracking-[0.08em] text-frost/55 sm:text-[13px]">
+                完成研究，解锁你的专属科研人格
+              </p>
+            </div>
+
+            <div className="mt-5 flex flex-col items-stretch gap-2 sm:mt-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center lg:justify-start">
               {inProgress && session ? (
                 <>
                   <HoloButton

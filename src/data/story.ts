@@ -6,6 +6,7 @@ import { MAIN_QUESTIONS, getQuestion } from './questions';
 export const COMPLETE_NODE_ID = '__complete__';
 export const FIRST_STORY_NODE_ID = 'prologue';
 export const STORY_START_NODE_ID = 'ch1_q01';
+export const PREDICTION_CONFLICT_NODE_ID = 'ch5_q06_2';
 
 const cell = (text: string): DialogueLine => ({ speaker: 'cell', text });
 const system = (text: string, tone?: DialogueLine['tone']): DialogueLine => ({
@@ -91,7 +92,7 @@ const flow: StoryNode[] = [
     system(direction!.title + ' · 《细胞恢复过程中的通路活动》'), cell('模拟预测，尚未独立验证。'),
   ]),
   decision('ch4_q06_1', 'Q06-1', 'prediction', () => [cell(TRUST_INTRO), ...TRUST_EVIDENCE['Q06-1']]),
-  decision('ch5_q06_2', 'Q06-2', 'crisis', () => TRUST_EVIDENCE['Q06-2']),
+  decision(PREDICTION_CONFLICT_NODE_ID, 'Q06-2', 'crisis', () => TRUST_EVIDENCE['Q06-2']),
   decision('ch5_q06_3', 'Q06-3', 'prediction', () => TRUST_EVIDENCE['Q06-3']),
   decision('ch5_q07', 'Q07', 'permissions', () => [
     cell('从第一份报告到现在，我们一起看到了支持预测的证据，也遇到了例外。下一次，我们怎么分工？'),

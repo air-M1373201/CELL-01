@@ -2,12 +2,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CharacterPortrait } from './CharacterPortrait';
 import { getCharacterPlacement, type StageCharacter, type StageMode } from './placements';
 
+export type CharacterReaction = 'prediction-conflict' | null;
+
 export interface CharacterStageProps {
   cast: StageCharacter[];
   /** 当前发言角色；系统发言或展示答题面板时传 null */
   speaking: StageCharacter | null;
   mode: StageMode;
   reducedMotion?: boolean;
+  /** 剧情演出中的人物反应（如预测被推翻时的惊动） */
+  reaction?: CharacterReaction;
   className?: string;
 }
 
@@ -20,6 +24,7 @@ export function CharacterStage({
   speaking,
   mode,
   reducedMotion = false,
+  reaction = null,
   className = '',
 }: CharacterStageProps): JSX.Element {
   return (
@@ -32,13 +37,24 @@ export function CharacterStage({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: reducedMotion ? 0 : 0.4, ease: 'easeOut' }}
-            className={`absolute ${getCharacterPlacement(mode, id, cast)}`}
+            data-reaction={reaction ?? undefined}
+            className={`absolute ${getCharacterPlacement(mode, id, cast)} ${
+              reaction ? `character-reaction character-reaction-${id} character-reaction-${reaction}` : ''
+            }`}
           >
             <CharacterPortrait
               id={id}
               active={speaking === id}
               muted={mode === 'dialogue' && speaking !== null && speaking !== id}
             />
+            {reaction === 'prediction-conflict' && (
+              <span
+                data-testid={`character-reaction-${id}`}
+                className={`character-reaction-mark character-reaction-mark-${id}`}
+              >
+                !
+              </span>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>
