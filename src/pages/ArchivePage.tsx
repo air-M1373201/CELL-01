@@ -326,7 +326,7 @@ function PortraitCredit({ scientist }: { scientist: ScientistProfile }): JSX.Ele
       <a href={credit.licenseUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>{credit.license}</a>
       {' · '}
       <a href={credit.sourceUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>{credit.sourceLabel}</a>
-      {`（${credit.note}）`}
+      <span className="whitespace-nowrap">{`（${credit.note}）`}</span>
     </figcaption>
   );
 }
