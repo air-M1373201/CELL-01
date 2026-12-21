@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import { HoloButton } from '../ui/Holo';
 import { CharacterStage } from '../characters/CharacterStage';
 import { BUBBLE_SPEAKER_META, type BubbleSpeaker } from '../characters/SpeechBubble';
-import { CHARACTER_ASSETS } from '../characters/assets';
 import {
   REVEAL_LABEL,
   getSceneCast,
@@ -13,10 +12,10 @@ import {
 import type { StageCharacter } from '../characters/placements';
 import type { StoryContext, StoryNode } from '../../game/types';
 
-/** 同角色连续台词合并为一段；系统通知单独成组 */
+/** 同角色连续台词合并为一段；系统提示单独成组，soft 以低视觉权重小字呈现 */
 type DialogueBlock =
   | { kind: 'speech'; speaker: BubbleSpeaker; texts: string[]; alert: boolean }
-  | { kind: 'system'; texts: string[]; alert: boolean };
+  | { kind: 'system'; texts: string[]; alert: boolean; subtle: boolean };
 
 const BLOCK_STAGGER_MS = 140;
 
@@ -26,10 +25,11 @@ function groupStageLines(lines: StageLine[]): DialogueBlock[] {
     const alert = line.tone === 'alert';
     const prev = blocks[blocks.length - 1];
     if (line.speaker === 'system') {
-      if (prev && prev.kind === 'system' && prev.alert === alert) {
+      const subtle = line.tone === 'soft';
+      if (prev && prev.kind === 'system' && prev.alert === alert && prev.subtle === subtle) {
         prev.texts.push(line.text);
       } else {
-        blocks.push({ kind: 'system', texts: [line.text], alert });
+        blocks.push({ kind: 'system', texts: [line.text], alert, subtle });
       }
       continue;
     }
@@ -54,7 +54,7 @@ export interface SceneDialogueProps {
 }
 
 /**
- * 剧情对话阶段：整段对话一次性呈现（同角色连续台词合并，系统通知独立成组），
+ * 剧情对话阶段：整段对话一次性呈现（同角色连续台词合并，系统提示独立成组），
  * 仅在段落出现时做轻量错峰淡入，不需要逐句点击；读完即可直接进入下一环节。
  */
 export function SceneDialogue({
@@ -237,45 +237,39 @@ function SpeechBlock({ block }: { block: Extract<DialogueBlock, { kind: 'speech'
 }
 
 function SystemBlock({ block }: { block: Extract<DialogueBlock, { kind: 'system' }> }): JSX.Element {
-  const system = CHARACTER_ASSETS.system;
+  if (block.subtle && !block.alert) {
+    return (
+      <div role="note" aria-label="系统记录" data-notice="true" data-subtle="true" className="min-w-0">
+        {block.texts.map((text, i) => (
+          <p
+            key={i}
+            className="whitespace-pre-wrap text-[11.5px] leading-[1.6] tracking-[0.06em] text-frost/40"
+          >
+            {text}
+          </p>
+        ))}
+      </div>
+    );
+  }
   return (
     <div
       role="group"
-      aria-label="科研终端系统通知"
+      aria-label={block.alert ? '系统警报' : '系统提示'}
       data-notice="true"
       data-alert={block.alert || undefined}
       className={`min-w-0 border-l-2 py-0.5 pl-3 ${
-        block.alert ? 'border-alertx/90' : 'border-cyanx/55'
+        block.alert ? 'border-alertx/90' : 'border-cyanx/40'
       }`}
     >
-      <div className="flex items-center gap-2">
-        <img
-          src={system.src}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`h-5 w-5 shrink-0 select-none object-contain ${
-            block.alert
-              ? 'drop-shadow-[0_0_10px_rgba(255,82,99,0.45)]'
-              : 'drop-shadow-[0_0_10px_rgba(0,217,255,0.4)]'
-          }`}
-        />
-        <span className="font-hud text-[11.5px] font-semibold leading-none tracking-[0.16em] text-frost/75">
-          科研终端
-        </span>
-        <span className="text-frost/25">/</span>
-        {block.alert ? (
-          <span className="text-[10.5px] font-semibold leading-none tracking-[0.14em] text-alertx">系统警报</span>
-        ) : (
-          <span className="text-[10.5px] leading-none tracking-[0.14em] text-frost/50">系统通知</span>
-        )}
-      </div>
-      <div className="mt-1.5 space-y-1">
+      {block.alert && (
+        <div className="mb-1 text-[10.5px] font-semibold leading-none tracking-[0.14em] text-alertx">系统警报</div>
+      )}
+      <div className="space-y-1">
         {block.texts.map((text, i) => (
           <p
             key={i}
             className={`whitespace-pre-wrap text-[13.5px] leading-[1.75] sm:text-[14px] ${
-              block.alert ? 'text-[#ffd3d7]' : 'text-frost/85'
+              block.alert ? 'text-[#ffd3d7]' : 'text-frost/80'
             }`}
           >
             {text}

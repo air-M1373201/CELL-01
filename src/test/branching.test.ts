@@ -130,25 +130,82 @@ describe('Protocol receipts', () => {
 });
 
 describe('Upgrade feedback', () => {
-  it('uses the matching response for every sole priority and gives neutral feedback without a record', () => {
-    for (const area of UPGRADE_AREAS) {
-      const points = Object.fromEntries(UPGRADE_AREAS.map(a => [a.id, a.id === area.id ? 4 : 0]));
-      expect(getUpgradeFeedbackLine(points)).toBe(area.reply);
+  const BALANCED = '好，那我就朝着更全面的科研助手发展。';
+  const pairLines: Record<string, string> = {
+    'efficiency+reliability': '我会尽量加快研究进度，同时注意预测结果的可靠性。',
+    'efficiency+discovery': '我会把研究进度加快一些，也多留意那些值得继续追查的现象。',
+    'efficiency+transparency': '我会尽量把分析做得快一些，也会把每一步的判断依据讲清楚。',
+    'efficiency+improvement': '我会试着让研究进度更快一些，也会根据新的结果不断调整。',
+    'reliability+discovery': '我会尽量让预测更稳一些，也多留意那些容易被忽略的现象。',
+    'reliability+transparency': '我会尽量让预测结果稳定、准确，也会把判断的依据和过程讲清楚。',
+    'reliability+improvement': '我会尽量让预测更稳定，也会根据新出现的证据及时修正。',
+    'discovery+transparency': '我会多留意新的现象，也会把发现它们的依据讲清楚。',
+    'discovery+improvement': '我会尝试新的研究思路，并根据反馈不断调整。',
+    'transparency+improvement': '我会尽量把判断的依据和过程讲清楚，也会对照反馈不断改进。',
+  };
+  const banned = /看来你|你似乎|你最在意|你希望我|放在了同样重要/;
+
+  function allocationOf(vector: number[]) {
+    return Object.fromEntries(UPGRADE_AREAS.map((area, i) => [area.id, vector[i]]));
+  }
+
+  it('covers every legal allocation with a natural line that avoids ability names and invented intent', () => {
+    const vectors: number[][] = [];
+    const build = (prefix: number[], remaining: number) => {
+      if (prefix.length === UPGRADE_AREAS.length - 1) {
+        vectors.push([...prefix, remaining]);
+        return;
+      }
+      for (let n = 0; n <= remaining; n++) build([...prefix, n], remaining - n);
+    };
+    build([], 4);
+    expect(vectors).toHaveLength(70);
+    expect(Object.keys(pairLines)).toHaveLength(10);
+
+    for (const vector of vectors) {
+      const line = getUpgradeFeedbackLine(allocationOf(vector));
+      const max = Math.max(...vector);
+      const min = Math.min(...vector);
+      const top = UPGRADE_AREAS.filter((_, i) => vector[i] === max);
+      const expected = max - min <= 1
+        ? BALANCED
+        : top.length === 1
+          ? top[0].reply
+          : pairLines[top.map((area) => area.id).join('+')];
+      expect(line).toBe(expected);
+      expect(line).not.toMatch(banned);
+      for (const area of UPGRADE_AREAS) expect(line).not.toContain(area.title);
+      expect(line.split(/[。！？]/).filter(Boolean).length).toBeLessThanOrEqual(2);
     }
-    expect(getUpgradeFeedbackLine(undefined)).toBe('升级计划已记录。');
-    expect(getUpgradeFeedbackLine(null)).toBe('升级计划已记录。');
-    expect(getUpgradeFeedbackLine({})).toBe('升级计划已记录。');
-    expect(getUpgradeFeedbackLine({ improvement: 4 })).toContain('新证据');
   });
 
-  it('names all tied priorities exactly once and excludes unselected capabilities', () => {
-    const allocation = { efficiency: 1, reliability: 1, discovery: 1, transparency: 0, improvement: 1 };
-    const first = getUpgradeFeedbackLine(allocation);
-    expect(first).toContain('同样重要');
-    expect(first).not.toContain('信息透明度');
-    for (const name of ['研究效率', '预测可靠性', '科学发现能力', '自我改进能力']) {
-      expect(first.split(name)).toHaveLength(2);
+  it('fuses each tied pair into one distinct first-person sentence', () => {
+    expect(new Set(Object.values(pairLines)).size).toBe(10);
+    for (let i = 0; i < UPGRADE_AREAS.length; i++) {
+      for (let j = i + 1; j < UPGRADE_AREAS.length; j++) {
+        const vector = UPGRADE_AREAS.map((_, k) => (k === i || k === j ? 2 : 0));
+        expect(getUpgradeFeedbackLine(allocationOf(vector))).toBe(pairLines[`${UPGRADE_AREAS[i].id}+${UPGRADE_AREAS[j].id}`]);
+      }
     }
-    expect(getUpgradeFeedbackLine(allocation)).toBe(first);
+  });
+
+  it('gives balanced feedback for the even spread and falls back neutrally without a record', () => {
+    for (let omitted = 0; omitted < UPGRADE_AREAS.length; omitted++) {
+      const vector = UPGRADE_AREAS.map((_, i) => (i === omitted ? 0 : 1));
+      expect(getUpgradeFeedbackLine(allocationOf(vector))).toBe(BALANCED);
+    }
+    const broad = getUpgradeFeedbackLine({ efficiency: 2, reliability: 2, discovery: 2 });
+    expect(broad).toBe('好，我会把这些方向放在一起考虑，让接下来的研究更均衡一些。');
+    for (const area of UPGRADE_AREAS) expect(broad).not.toContain(area.title);
+
+    const fallback = getUpgradeFeedbackLine(undefined);
+    expect(fallback).toBe('好，我会按这份升级计划准备接下来的研究。');
+    expect(getUpgradeFeedbackLine(null)).toBe(fallback);
+    expect(getUpgradeFeedbackLine({})).toBe(fallback);
+    expect(getUpgradeFeedbackLine(allocationOf([0, 0, 0, 0, 0]))).toBe(fallback);
+    expect(getUpgradeFeedbackLine({ efficiency: '4', reliability: 2 })).not.toBe('');
+    expect(getUpgradeFeedbackLine({ efficiency: 2, reliability: 2 })).toBe(
+      getUpgradeFeedbackLine({ reliability: 2, efficiency: 2 }),
+    );
   });
 });

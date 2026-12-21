@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { CHARACTER_ASSETS } from './assets';
 
 export interface SystemNoticeProps {
   /** 完整文本（供读屏器读取） */
@@ -17,7 +16,7 @@ export interface SystemNoticeProps {
 }
 
 /**
- * 系统消息以独立的科研终端通知呈现：不属于角色立绘，不使用对话气泡与尖角。
+ * 系统消息以简洁提示呈现：不属于角色立绘，不使用对话气泡与尖角。
  */
 export function SystemNotice({
   text,
@@ -30,35 +29,17 @@ export function SystemNotice({
   onBodyClick,
   children,
 }: SystemNoticeProps): JSX.Element {
-  const system = CHARACTER_ASSETS.system;
   return (
     <div
       role="group"
-      aria-label="科研终端系统通知"
+      aria-label={alert ? '系统警报' : '系统提示'}
       data-notice="true"
       data-alert={alert || undefined}
       className={`system-notice ${positionClass}`}
     >
-      <div className="flex items-center gap-2">
-        <img
-          src={system.src}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`h-6 w-6 shrink-0 select-none object-contain ${alert ? 'drop-shadow-[0_0_10px_rgba(255,82,99,0.45)]' : 'drop-shadow-[0_0_10px_rgba(0,217,255,0.4)]'}`}
-        />
-        <span className="font-hud text-[12px] font-semibold leading-none tracking-[0.16em] text-frost/80">科研终端</span>
-        <span className="text-frost/25">/</span>
-        {alert ? (
-          <span className="text-[11px] font-semibold leading-none tracking-[0.14em] text-alertx">系统警报</span>
-        ) : (
-          <span className="text-[11px] leading-none tracking-[0.14em] text-frost/55">系统通知</span>
-        )}
-        <span
-          className={`ml-auto h-1.5 w-1.5 animate-pulse rounded-full ${alert ? 'bg-alertx' : 'bg-cyanx/80'}`}
-          aria-hidden="true"
-        />
-      </div>
+      {alert && (
+        <div className="mb-1.5 text-[11px] font-semibold leading-none tracking-[0.14em] text-alertx">系统警报</div>
+      )}
 
       <div
         onClick={onBodyClick}

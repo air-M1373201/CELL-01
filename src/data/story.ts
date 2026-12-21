@@ -8,7 +8,9 @@ export const FIRST_STORY_NODE_ID = 'prologue';
 export const STORY_START_NODE_ID = 'ch1_q01';
 
 const cell = (text: string): DialogueLine => ({ speaker: 'cell', text });
-const system = (text: string): DialogueLine => ({ speaker: 'system', text });
+const system = (text: string, tone?: DialogueLine['tone']): DialogueLine => ({
+  speaker: 'system', text, ...(tone ? { tone } : {}),
+});
 const researcher = (text: string): DialogueLine => ({ speaker: 'researcher', text });
 
 export const TRUST_INTRO = '接下来，我们会陆续收到研究进展。每次请你想象，我将分析一批从没见过的同类数据。你可以按当时的想法重新判断。';
@@ -62,7 +64,7 @@ const flow: StoryNode[] = [
     cell('现在，你有 4 个升级点，可以自由分配给以下五项能力。你可以重点强化某一项，也可以兼顾多项能力。你希望我优先提升哪些方面？'),
   ]),
   feedback('ch1_fb02', 'ch1', 'upgrade', ({ answers }) => [
-    cell(getUpgradeFeedbackLine(answers.Q02?.answerData.allocation)), system('升级计划已记录。'),
+    cell(getUpgradeFeedbackLine(answers.Q02?.answerData.allocation)), system('升级计划已记录。', 'soft'),
   ], '进入协作协议'),
   decision('ch2_q03', 'Q03-1', 'permissions', () => [
     cell('我想先听听，你希望我能独立做到哪一步。再由你决定，这次任务里哪些事可以交给我。'),

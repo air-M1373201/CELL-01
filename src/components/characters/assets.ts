@@ -44,9 +44,9 @@ export const CHARACTER_ASSETS: Record<CharacterId, CharacterAsset> = {
   system: {
     id: 'system',
     name: '系统',
-    role: '科研终端标识',
+    role: '系统提示标识',
     src: assetUrl('system.png'),
-    alt: '系统：科研终端六边形标识',
+    alt: '系统：六边形提示标识',
     ratio: 300 / 338,
   },
 };

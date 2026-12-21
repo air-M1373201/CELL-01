@@ -49,15 +49,15 @@ export const REPORT_INFO_ITEMS = [
 export const UPGRADE_TOTAL_POINTS = 4;
 export const UPGRADE_AREAS = [
   { id: 'efficiency', title: '研究效率', label: '研究效率', icon: 'zap',
-    description: '在更短的时间内完成更多研究分析。', reply: '记下了。你希望我把资料整理和分析做得更快。' },
+    description: '在更短的时间内完成更多研究分析。', reply: '接下来的研究，我会更注重效率。' },
   { id: 'reliability', title: '预测可靠性', label: '预测可靠性', icon: 'shield-check',
-    description: '提供更加准确、稳定的预测结果。', reply: '你最在意的是，我给出的预测能不能稳定、准确。' },
+    description: '提供更加准确、稳定的预测结果。', reply: '接下来的预测，我会尽量让结果更稳定、准确。' },
   { id: 'discovery', title: '科学发现能力', label: '科学发现能力', icon: 'sparkles',
-    description: '发现人类可能忽略的规律和研究线索。', reply: '你希望我找出那些容易被忽略的线索。' },
+    description: '发现人类可能忽略的规律和研究线索。', reply: '希望接下来能和你一起发现一些有意思的现象。' },
   { id: 'transparency', title: '信息透明度', label: '信息透明度', icon: 'scan-eye',
-    description: '让人们更容易理解 AI 得出结论的依据和过程。', reply: '你希望我能讲清楚，我的判断是怎么来的。' },
+    description: '让人们更容易理解 AI 得出结论的依据和过程。', reply: '接下来，我会尽量把判断的依据和过程讲清楚。' },
   { id: 'improvement', title: '自我改进能力', label: '自我改进能力', icon: 'refresh-cw',
-    description: '从新的研究数据和过去的错误中持续学习。', reply: '你希望我能从新证据和过去的错误中学到东西。' },
+    description: '从新的研究数据和过去的错误中持续学习。', reply: '我会对照新的数据和结果，不断修正自己的判断。' },
 ];
 
 const IDEAL_OPTIONS = [
