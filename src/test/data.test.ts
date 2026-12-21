@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import indexHtml from '../../index.html?raw';
 import {
   ARCHIVE_LETTER_QUESTION_ID, AUTHORIZATION_OPTIONS, CONCERN_ITEMS, DIMENSION_META,
   MAIN_QUESTIONS, OPTIONAL_QUESTIONS, QUESTIONS, QUESTION_MAP, REPORT_INFO_ITEMS,
@@ -35,6 +36,12 @@ const choices: Record<QuestionId, AnswerPayload> = {
   'Q06-1': { optionIds: ['T5'] }, 'Q06-2': { optionIds: ['T6'] }, 'Q06-3': { optionIds: ['T3'] },
   Q07: { optionIds: ['D'] }, Q08: { optionIds: ['G', 'A'] }, Q09: { skipped: true },
 };
+
+it('keeps the public link description in sync with the number of main tasks', () => {
+  const doc = new DOMParser().parseFromString(indexHtml, 'text/html');
+  const description = doc.querySelector('meta[name="description"]')?.getAttribute('content');
+  expect(description).toContain(`完成 ${getTotalStoryQuestions()} 项虚拟科研任务`);
+});
 
 function makeTask(answered: readonly QuestionId[]): GameSession {
   const now = '2026-01-01T00:00:00.000Z';
