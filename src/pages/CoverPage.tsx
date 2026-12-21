@@ -10,7 +10,7 @@ import { CELL01Core } from '../components/cell/CELL01Core';
 import { BootSequence } from '../components/cover/BootSequence';
 import { SettingsModal } from '../components/story/StoryOverlays';
 import { Icon } from '../components/ui/Icon';
-import { HoloButton, HoloPanel, Modal } from '../components/ui/Holo';
+import { HoloButton, Modal } from '../components/ui/Holo';
 import { useSfx } from '../hooks/useSfx';
 import { playSfx } from '../services/sound';
 import type { GameSettings } from '../game/types';
@@ -145,20 +145,8 @@ export default function CoverPage(): JSX.Element {
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-cyanx shadow-[0_0_10px_rgba(0,217,255,0.9)]" />
             <span className="hud-kicker truncate text-[10.5px] sm:text-[11px]">FUTURE BIO LAB</span>
-            <span className="hidden text-[11px] text-frost/40 sm:inline">// 虚拟细胞与 AI 科研协作体验</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                sfx('tap');
-                setAboutOpen(true);
-              }}
-              className="inline-flex h-9 items-center gap-1.5 border border-frost/15 bg-ink/60 px-2.5 text-[12px] text-frost/75 transition-colors hover:border-cyanx/55 hover:text-cyanx"
-            >
-              <Icon name="info" className="h-3.5 w-3.5" />
-              关于本项目
-            </button>
             <button
               type="button"
               aria-label="显示与音效设置"
@@ -194,60 +182,30 @@ export default function CoverPage(): JSX.Element {
               <div className="hud-number text-[10.5px] leading-relaxed text-cyanx/70">MODEL v0.9-sim</div>
               <div className="hud-number text-[10.5px] leading-relaxed text-frost/40">HOLO-LINK STANDBY</div>
             </div>
-
-            <HoloPanel className="absolute -bottom-1 left-0 hidden max-w-[280px] px-3 py-2.5 lg:block">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center border border-cyanx/45 bg-cyanx/10 text-cyanx">
-                  <Icon name="cpu" className="h-3.5 w-3.5" />
-                </span>
-                <span className="font-hud text-[11px] font-semibold tracking-[0.16em] text-cyanx/90">CELL-01</span>
-                <span className="text-[10px] text-frost/40">虚拟细胞 AI Agent</span>
-              </div>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-frost/80">
-                你好，我是 CELL-01。实验室准备好了，等你来选第一项任务。
-              </p>
-            </HoloPanel>
           </section>
 
           {/* 文字与入口 */}
           <section className="order-2 text-center lg:order-1 lg:text-left">
-            <div className="hud-kicker text-[10.5px] sm:text-[11px]">
-              iGEM · VIRTUAL CELL × AI AGENT · 沉浸式互动叙事
-            </div>
-
-            <h1 className="font-display text-glow-cyan mt-2 text-[46px] font-bold leading-none tracking-[0.08em] text-frost sm:text-6xl lg:text-7xl xl:text-[84px]">
+            <h1 className="font-display text-glow-cyan text-[52px] font-bold leading-none tracking-[0.06em] text-frost sm:text-7xl lg:text-8xl xl:text-[104px]">
               CELL-01
             </h1>
 
-            <p className="mt-3 text-xl font-semibold tracking-wide text-frost sm:text-2xl lg:text-[32px]">
+            <p className="mt-4 text-xl font-semibold tracking-wide text-frost sm:mt-5 sm:text-2xl lg:text-[34px]">
               你的第一位 <span className="text-cyanx">AI 科研伙伴</span>
             </p>
 
-            <p className="mx-auto mt-3 max-w-xl border-l-0 text-sm leading-relaxed text-frost/75 sm:text-base lg:mx-0 lg:border-l-2 lg:border-cyanx/50 lg:pl-3.5">
-              一条出乎意料的细胞信号，值得继续追查吗？
+            <p className="mt-5 text-[12px] tracking-[0.22em] text-frost/55 sm:mt-6 sm:text-[13px]">
+              虚拟细胞 · 沉浸式科研体验
             </p>
 
-            <p className="mx-auto mt-2.5 max-w-xl text-[12.5px] leading-relaxed text-frost/50 lg:mx-0 lg:text-[13px]">
-              进入未来生命科学实验室，与虚拟细胞 AI Agent 一起完成 {TOTAL_QUESTIONS} 项科研协作决策。
-              你的每一个选择，都将成为未来科研系统设计的参考。
-            </p>
-
-            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
-              <span className="chip">约 5–8 分钟</span>
-              <span className="chip">{TOTAL_QUESTIONS} 项任务</span>
-              <span className="chip">匿名参与</span>
-              <span className="chip">自愿退出</span>
-              <span className="chip">无标准答案</span>
-            </div>
-
-            <div className="mt-5 flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center lg:justify-start">
+            <div className="mt-8 flex flex-col items-stretch gap-2 sm:mt-10 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center lg:justify-start">
               {inProgress && session ? (
                 <>
                   <HoloButton
                     variant="primary"
                     icon="play"
                     onClick={handleContinue}
-                    className="min-h-[52px] px-7 text-base"
+                    className="min-h-[56px] px-9 text-[17px] sm:min-h-[60px] sm:px-10"
                   >
                     继续上次任务
                   </HoloButton>
@@ -256,7 +214,7 @@ export default function CoverPage(): JSX.Element {
                     icon="refresh-cw"
                     loading={starting}
                     onClick={handleStartClick}
-                    className="min-h-[52px]"
+                    className="min-h-[56px] sm:min-h-[60px]"
                   >
                     开启新任务
                   </HoloButton>
@@ -267,9 +225,9 @@ export default function CoverPage(): JSX.Element {
                   icon="rocket"
                   loading={starting}
                   onClick={handleStartClick}
-                  className="min-h-[52px] px-7 text-base"
+                  className="min-h-[56px] px-10 text-[17px] sm:min-h-[60px] sm:px-12 sm:text-lg"
                 >
-                  开启科研任务
+                  开启研究
                 </HoloButton>
               )}
 
@@ -284,7 +242,7 @@ export default function CoverPage(): JSX.Element {
                     sfx('open');
                     navigate('/archive');
                   }}
-                  className="min-h-[52px]"
+                  className="min-h-[56px] sm:min-h-[60px]"
                 >
                   查看上次协作档案
                 </HoloButton>
