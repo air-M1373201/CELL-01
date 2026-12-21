@@ -664,6 +664,9 @@ export default function AdminPage(): JSX.Element {
             <p className="mt-2 text-[12.5px] leading-relaxed text-frost/65">
               本页面面向 iGEM 团队成员与研究人员，用于查看匿名调研数据、统计各题分布与导出结果。玩家端与管理端相互分离，请使用访问口令进入。
             </p>
+            <a className="mt-3 inline-block text-[13px] text-cyan-300 underline underline-offset-4" href="./demo.html" target="_blank" rel="noopener noreferrer">
+              打开后台演示（仅模拟数据，无需口令） ↗
+            </a>
             <form onSubmit={handleUnlock} className="mt-4">
               <label htmlFor="admin-code" className="text-xs text-frost/60">
                 访问口令
@@ -740,6 +743,9 @@ export default function AdminPage(): JSX.Element {
             <HoloButton size="sm" variant="ghost" icon="home" onClick={() => navigate('/')}>
               返回封面
             </HoloButton>
+            <a className="text-xs text-cyan-300 underline underline-offset-4" href="./demo.html" target="_blank" rel="noopener noreferrer">
+              打开后台演示 ↗
+            </a>
             <HoloButton size="sm" variant="ghost" icon="log-out" onClick={handleLock}>
               锁定
             </HoloButton>

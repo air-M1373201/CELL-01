@@ -1,0 +1,108 @@
+.ex-page {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  container: ex-page / inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.ex-panel { padding: 22px 24px; }
+.ex-page :is(h2, h3, p) { margin: 0; }
+.ex-heading, .ex-label, .ex-message, .ex-file h3 { display: flex; align-items: center; gap: 9px; }
+.ex-heading { justify-content: space-between; flex-wrap: wrap; }
+.ex-heading .ex-simulation {
+  font-size: 12px;
+  font-weight: 550;
+  color: #2758bc;
+  background: #eef4ff;
+  border-radius: 6px;
+  padding: 4px 9px;
+}
+.ex-page .ex-scope, .ex-caption, .ex-helper, .ex-file p, .ex-foot {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  font-weight: 400;
+}
+.ex-page .ex-scope { margin-top: 6px; overflow-wrap: anywhere; }
+.ex-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.ex-options button {
+  cursor: pointer;
+  display: grid;
+  text-align: left;
+  align-content: start;
+  gap: 6px;
+  font-family: inherit;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.ex-options button:hover { border-color: #b1c8fb; }
+.ex-options button[aria-pressed=true] {
+  border-color: var(--blue);
+  background: #f3f7ff;
+  box-shadow: inset 0 0 0 .5px var(--blue);
+}
+.ex-page button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.ex-label { font-size: 14px; font-weight: 580; }
+.ex-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid #bccbe1;
+  color: white;
+}
+.ex-options button[aria-pressed=true] .ex-checkbox { background: var(--blue); border-color: var(--blue); }
+.ex-options button[aria-pressed=true] b, .ex-options button[aria-pressed=true] .ex-label { color: #255bdb; }
+.ex-options b { font-size: 26px; font-weight: 650; margin-top: 3px; }
+.ex-options b small { font-size: 13px; font-weight: 500; }
+.ex-message { margin-top: 14px; padding: 11px 14px; border-radius: 8px; color: var(--muted); background: var(--bg); font-size: 13px; }
+.ex-message svg { flex-shrink: 0; }
+.ex-message.ex-success { color: #087464; background: #edf9f6; }
+.ex-message.ex-error { color: #a23d52; background: #fff2f4; }
+.ex-file {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ex-icon {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  background: #eaf1ff;
+  color: var(--blue);
+  border-radius: 11px;
+}
+.ex-letters { background: #f0eeff; color: #7556cf; }
+.ex-statistics { background: #e3f8f2; color: #008775; }
+.ex-json { background: #fff5e2; color: #b97214; }
+.ex-file h3 { font-size: 15px; font-weight: 600; line-height: 1.55; }
+.ex-file h3 span { font-size: 11px; letter-spacing: .03em; font-weight: 600; color: #5c7192; background: #f0f4fa; padding: 1px 6px; border-radius: 5px; }
+.ex-file p { margin-top: 4px; }
+.ex-file .ex-download { white-space: nowrap; min-width: 88px; color: var(--blue); justify-content: center; }
+.ex-file .ex-download:disabled { cursor: not-allowed; color: var(--muted); opacity: .58; }
+.ex-page .ex-foot { margin-top: 15px; font-size: 12px; }
+@container ex-page (max-width: 760px) {
+  .ex-panel { padding: 18px; }
+  .ex-options { gap: 8px; grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+  .ex-options button { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 14px; gap: 4px 8px; }
+  .ex-options b { margin: 0; font-size: 19px; }
+  .ex-helper { grid-column: 1 / -1; font-size: 12px; }
+}
+@container ex-page (max-width: 480px) {
+  .ex-file { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 16px 0; }
+  .ex-file > div { display: contents; }
+  .ex-file .ex-icon { display: none; }
+  .ex-file h3 { font-size: 14px; gap: 5px; }
+  .ex-file .ex-download { grid-row: 1; grid-column: 2; min-width: 0; padding: 7px 10px; font-size: 12px; }
+  .ex-file p { grid-row: 2; grid-column: 1 / -1; font-size: 12px; }
+}

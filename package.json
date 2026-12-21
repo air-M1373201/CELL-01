@@ -6,11 +6,12 @@
   "description": "CELL-01：你的第一位 AI 科研伙伴 —— 沉浸式科幻互动科普调研网站",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-demo.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit --pretty false",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:demo": "node scripts/build-demo.mjs"
   },
   "dependencies": {
     "@fontsource/orbitron": "^5.1.0",
