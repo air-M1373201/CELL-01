@@ -12,7 +12,7 @@ const LOG_LINES: { at: number; tag: string; text: string; status: 'OK' | 'WAIT' 
   { at: 0.36, tag: 'AGENT', text: '唤醒 AI Agent 核心 CELL-01', status: 'OK' },
   { at: 0.52, tag: 'PROTOCOL', text: '科研协作协议 · 待签署', status: 'WAIT' },
   { at: 0.68, tag: 'HOLO-LINK', text: '建立全息接入连接', status: 'LINKED' },
-  { at: 0.84, tag: 'RESEARCHER', text: '等待研究员接入', status: 'READY' },
+  { at: 0.84, tag: 'RESEARCHER', text: '等待科研探索员接入', status: 'READY' },
 ];
 
 export function BootSequence({ onDone }: { onDone: () => void }): JSX.Element {

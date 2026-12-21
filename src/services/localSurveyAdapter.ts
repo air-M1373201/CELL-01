@@ -2,77 +2,107 @@ import type { GameSession, ResponseRecord } from '../game/types';
 import type { SurveyAdapter } from './surveyAdapter';
 import { DATA_CHANGE_EVENT, STORAGE_KEYS } from './storageKeys';
 
+const { sessions, responses } = STORAGE_KEYS;
+
 function readArray<T>(key: string): T[] {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch (error) {
-    console.warn(`[CELL-01] 读取本地数据失败：${key}`, error);
-    return [];
-  }
+  const raw = window.localStorage.getItem(key);
+  if (raw === null) return [];
+  // A failed read is not an empty collection. Never overwrite an unreadable record on the next save.
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('本机记录格式异常，已保留原数据。');
+  return parsed as T[];
 }
 
-function writeArray<T>(key: string, value: T[]): void {
+function upsert<T extends { id: string }>(key: string, items: T[]): T[] {
+  const records = new Map(readArray<T>(key).map(item => [item.id, item]));
+  for (const item of items) records.set(item.id, item);
+  return [...records.values()];
+}
+
+// Serialize everything first. If another key fails, restore the exact bytes before notifying the UI.
+function writeBatch(updates: Record<string, unknown[]>): () => void {
+  const storage = window.localStorage;
+  const changes = Object.entries(updates).map(([key, values]) => ({
+    key, original: storage.getItem(key), next: JSON.stringify(values),
+  }));
+  let written = 0;
+  const rollback = () => {
+    while (written > 0) {
+      const { key, original } = changes[--written];
+      if (original === null) storage.removeItem(key);
+      else storage.setItem(key, original);
+    }
+  };
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    for (const { key, next } of changes) {
+      storage.setItem(key, next);
+      written++;
+    }
   } catch (error) {
-    console.warn(`[CELL-01] 写入本地数据失败：${key}`, error);
+    rollback();
+    throw error;
   }
+  return rollback;
 }
 
 function emitChange(): void {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(DATA_CHANGE_EVENT));
-  }
+  window.dispatchEvent(new CustomEvent(DATA_CHANGE_EVENT));
 }
 
 export class LocalSurveyAdapter implements SurveyAdapter {
   readonly kind = 'local' as const;
 
-  async saveSession(session: GameSession): Promise<void> {
-    const sessions = readArray<GameSession>(STORAGE_KEYS.sessions);
-    const index = sessions.findIndex((s) => s.id === session.id);
-    if (index >= 0) sessions[index] = session;
-    else sessions.push(session);
-    writeArray(STORAGE_KEYS.sessions, sessions);
+  async saveStep(session: GameSession, records: ResponseRecord[]): Promise<void> {
+    if (records.some(record => record.sessionId !== session.id)) {
+      throw new Error('作答与当前任务不匹配。');
+    }
+    writeBatch({
+      [sessions]: upsert(sessions, [session]),
+      ...(records.length ? { [responses]: upsert(responses, records) } : {}),
+    });
     emitChange();
   }
 
+  saveSession(session: GameSession): Promise<void> {
+    return this.saveStep(session, []);
+  }
+
   async getSession(sessionId: string): Promise<GameSession | null> {
-    const sessions = readArray<GameSession>(STORAGE_KEYS.sessions);
-    return sessions.find((s) => s.id === sessionId) ?? null;
+    return readArray<GameSession>(sessions).find(item => item.id === sessionId) ?? null;
   }
 
   async listSessions(): Promise<GameSession[]> {
-    return readArray<GameSession>(STORAGE_KEYS.sessions).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return readArray<GameSession>(sessions).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async saveResponse(response: ResponseRecord): Promise<void> {
-    const responses = readArray<ResponseRecord>(STORAGE_KEYS.responses);
-    const index = responses.findIndex((r) => r.id === response.id);
-    if (index >= 0) responses[index] = response;
-    else responses.push(response);
-    writeArray(STORAGE_KEYS.responses, responses);
+    writeBatch({ [responses]: upsert(responses, [response]) });
     emitChange();
   }
 
   async listResponses(): Promise<ResponseRecord[]> {
-    return readArray<ResponseRecord>(STORAGE_KEYS.responses).sort((a, b) => a.answeredAt.localeCompare(b.answeredAt));
+    return readArray<ResponseRecord>(responses).sort((a, b) => a.answeredAt.localeCompare(b.answeredAt));
   }
 
-  async clearAll(): Promise<void> {
-    writeArray(STORAGE_KEYS.sessions, []);
-    writeArray(STORAGE_KEYS.responses, []);
-    emitChange();
+  clearAll(confirm?: () => Promise<void>): Promise<void> {
+    return this.clear(false, confirm);
   }
 
-  async clearDemo(): Promise<void> {
-    const sessions = readArray<GameSession>(STORAGE_KEYS.sessions).filter((s) => !s.isDemo);
-    const responses = readArray<ResponseRecord>(STORAGE_KEYS.responses).filter((r) => !r.isDemo);
-    writeArray(STORAGE_KEYS.sessions, sessions);
-    writeArray(STORAGE_KEYS.responses, responses);
+  clearDemo(confirm?: () => Promise<void>): Promise<void> {
+    return this.clear(true, confirm);
+  }
+
+  private async clear(demoOnly: boolean, confirm?: () => Promise<void>): Promise<void> {
+    const rollback = writeBatch({
+      [sessions]: demoOnly ? readArray<GameSession>(sessions).filter(item => !item.isDemo) : [],
+      [responses]: demoOnly ? readArray<ResponseRecord>(responses).filter(item => !item.isDemo) : [],
+    });
+    try {
+      if (confirm) await confirm();
+    } catch (error) {
+      rollback();
+      throw error;
+    }
     emitChange();
   }
 }

@@ -2,30 +2,13 @@ export type DimensionId = 'expectation' | 'concern' | 'trust';
 
 export type ChapterId = 'prologue' | 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6' | 'ending';
 
-export type DirectionId = 'disease' | 'drug' | 'personalized' | 'basic';
-
-export type CollaborationModeId = 'command' | 'assistant' | 'collaborative';
-
-export type ProtocolOptionId = 'A' | 'B' | 'C';
-
-export type ReauthOptionId = 'A' | 'B' | 'C' | 'D';
-
+export type DirectionId = 'health' | 'agriculture' | 'environment' | 'basic';
+export type ProtocolOptionId = 'A' | 'B' | 'C' | 'D';
+export type ReauthOptionId = ProtocolOptionId;
 export type TrustOptionId = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
-
 export type QuestionId =
-  | 'Q01'
-  | 'Q02'
-  | 'Q04'
-  | 'Q05'
-  | 'Q06'
-  | 'Q07'
-  | 'Q08'
-  | 'Q11'
-  | 'Q12'
-  | 'Q14'
-  | 'Q15'
-  | 'Q16'
-  | 'Q17';
+  | 'Q01' | 'Q02' | 'Q03-1' | 'Q03-2' | 'Q04' | 'Q05'
+  | 'Q06-1' | 'Q06-2' | 'Q06-3' | 'Q07' | 'Q08' | 'Q09';
 
 export type CellState = 'idle' | 'talking' | 'thinking' | 'analyzing' | 'alert' | 'complete';
 
@@ -35,43 +18,10 @@ export type KnowledgeId = 'k01' | 'k02' | 'k03' | 'k04' | 'k05' | 'k06' | 'k07' 
 
 export type KnowledgeCategory = 'general' | 'research';
 
-export type PermissionKey = 'routine' | 'hypothesis' | 'plan';
-
-export type PermissionSet = Record<PermissionKey, boolean>;
-
 export type OrganelleId = 'nucleus' | 'mitochondrion' | 'membrane';
 
-export type PredictionChartMode =
-  | 'initial'
-  | 'explained'
-  | 'reviewed'
-  | 'validated'
-  | 'anomaly'
-  | 'corrected';
-
-export type StoryVisual =
-  | 'core'
-  | 'invitations'
-  | 'upgrade'
-  | 'link'
-  | 'permissions'
-  | 'cell'
-  | 'signal'
-  | 'report'
-  | 'showcase'
-  | 'prediction'
-  | 'crisis'
-  | 'future'
-  | 'letter';
-
-export type QuestionKind =
-  | 'single'
-  | 'allocation'
-  | 'priority-pair'
-  | 'trust'
-  | 'permissions-reauth'
-  | 'multi3'
-  | 'open';
+export type StoryVisual = 'core' | 'invitations' | 'upgrade' | 'permissions' | 'cell' | 'signal' | 'report' | 'prediction' | 'crisis' | 'future' | 'letter';
+export type QuestionKind = 'single' | 'allocation' | 'trust' | 'multi' | 'open';
 
 export interface OptionDef {
   id: string;
@@ -107,6 +57,7 @@ export interface AnswerRecord {
 }
 
 export interface ResponseRecord {
+  schemaVersion?: 1 | 2;
   id: string;
   sessionId: string;
   participantId: string;
@@ -133,13 +84,9 @@ export interface ResponseRecord {
 
 export interface BranchState {
   directionId?: DirectionId;
-  directionAssignedBySystem?: boolean;
-  collaborationMode?: CollaborationModeId;
+  idealProtocol?: ProtocolOptionId;
   initialProtocol?: ProtocolOptionId;
-  initialPermissions?: PermissionSet;
-  publishChoice?: string;
   reauthChoice?: ReauthOptionId;
-  finalPermissions?: PermissionSet;
 }
 
 export interface FollowUpRecord {
@@ -155,7 +102,9 @@ export interface FollowUpRecord {
 export interface GameSession {
   id: string;
   participantId: string;
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  optionOrders?: Partial<Record<QuestionId, string[]>>;
+  decisionNodeId?: string;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
@@ -167,13 +116,10 @@ export interface GameSession {
   nodeEnteredAt: number;
   answers: Partial<Record<QuestionId, AnswerRecord>>;
   branch: BranchState;
-  /** 已处理（已读）的科普卡：自由查阅、自动弹卡点击继续或跳过后写入 */
   cardsSeen?: KnowledgeId[];
-  /** 已向参与者展示过的自动科普卡（弹窗实际出现即记录） */
-  cardsShown?: KnowledgeId[];
-  /** 已完整阅读（点击“继续研究”/“关闭并返回报告”）的科普卡 */
   cardsOpened?: KnowledgeId[];
-  /** 被跳过的自动科普卡 */
+  // v1 only. Kept for lossless export of historical sessions.
+  cardsShown?: KnowledgeId[];
   cardsSkipped?: KnowledgeId[];
   followUp?: FollowUpRecord;
 }
@@ -185,20 +131,8 @@ export interface GameSettings {
 }
 
 export interface ScenePreview {
-  directionId?: DirectionId;
-  selectedOptionId?: string | null;
-  allocation?: Record<string, number>;
-  collaborationMode?: CollaborationModeId;
-  protocol?: ProtocolOptionId;
-  permissions?: PermissionSet;
-  originalPermissions?: PermissionSet;
+  scanning?: boolean;
   organelle?: OrganelleId | null;
-  chartMode?: PredictionChartMode;
-  trustDraft?: TrustOptionId | null;
-  q06Selected?: string[];
-  publishState?: string | null;
-  safeguardIds?: string[];
-  reauthChoice?: ReauthOptionId | null;
 }
 
 export interface DialogueLine {
@@ -211,11 +145,7 @@ export interface StoryContext {
   session: GameSession;
   branch: BranchState;
   direction: DirectionContent | null;
-  directionAssignedBySystem: boolean;
-  collaborationMode: CollaborationModeId;
   initialProtocol: ProtocolOptionId | null;
-  initialPermissions: PermissionSet | null;
-  finalPermissions: PermissionSet | null;
   answers: Partial<Record<QuestionId, AnswerRecord>>;
 }
 
@@ -248,86 +178,41 @@ export interface DirectionContent {
   optionId: string;
   title: string;
   invitation: string;
-  programName: string;
-  modelSystem: string;
-  axisLabel: string;
-  phenomenon: string;
+  reply: string;
+  observation: string;
   unexpectedFinding: string;
-  preliminaryConclusion: string;
-  predictionBasis: string;
-  analysisLogic: string;
-  modelLimitations: string;
-  validationResult: string;
-  newEvidenceFinding: string;
-  affectedConclusions: string;
-  errorCause: string;
-  correctionReport: string;
-  remainingUncertainty: string;
-  displayTitle: string;
+  outlook: string;
+  example: string;
+  icon: string;
 }
 
-export interface ArchivePoint {
-  key: string;
-  label: string;
-  value: string;
-}
-
-export type CollaborationTagId =
-  | 'cautious-verifier'
-  | 'open-explorer'
-  | 'human-ai-collaborator'
-  | 'rational-supervisor'
-  | 'innovation-pioneer'
-  | 'steady-practitioner';
-
-export interface CollaborationTag {
-  id: CollaborationTagId;
-  label: string;
-  tagline: string;
-  description: string;
-}
-
+/** Archive projection excludes free text and follow-up data from sharing surfaces. */
 export interface ArchiveProfile {
-  participantId: string;
   sessionId: string;
+  participantId: string;
   completedAt: string;
-  /** 科研协作人格标签（趣味性总结，非科学人格测评） */
-  collaborationTag: CollaborationTag;
+  answeredCount: number;
+  totalQuestions: number;
   direction: DirectionContent | null;
-  directionAssignedBySystem: boolean;
-  directionChoiceLabel: string;
-  collaborationModeLabel: string;
-  initialProtocolLabel: string;
-  finalPermissions: PermissionSet | null;
-  finalPermissionSummary: string;
-  permissionChanged: boolean;
-  reauthChoiceLabel: string;
+  researchTopic: string;
   upgradeAllocation: { id: string; label: string; points: number }[];
   topUpgradeLabels: string[];
-  inspectedOrder: { id: string; label: string }[];
-  reportFocus: { id: string; code: string; shortTitle: string; question: string }[];
-  reportPresentationOrder: string[];
+  idealCapabilityLabel: string;
+  initialProtocolLabel: string;
+  finalProtocolLabel: string;
+  permissionChange: string;
+  permissionComparison: string;
+  concernLabels: string[];
+  reportQuestion: string;
   safeguardLabels: string[];
   trustPoints: {
     stageKey: string;
     label: string;
-    shortLabel: string;
     optionId: TrustOptionId | null;
     score: number | null;
     trustLabel: string;
   }[];
-  trustChanged: boolean;
-  firstInvestigationFocus: string;
-  investigationOrder: string[];
-  incidentChoiceLabel: string;
-  publishChoiceLabel: string;
-  expectationPoints: ArchivePoint[];
-  permissionPoints: ArchivePoint[];
-  concernPoints: ArchivePoint[];
-  letterText: string;
-  letterSkipped: boolean;
+  trustTrend: string;
+  review: string;
   closingMessage: string;
-  completionStatus: 'completed';
-  answeredCount: number;
-  totalQuestions: number;
 }

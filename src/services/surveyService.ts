@@ -10,3 +10,7 @@ export const surveyService: SurveyAdapter = apiUrl
 
 export const adminAccessCode =
   (import.meta.env.VITE_ADMIN_ACCESS_CODE as string | undefined)?.trim() || 'CELL01-ADMIN';
+
+export const storageNotice = apiUrl
+  ? '记录保存在当前浏览器，同意后同步至团队配置的调研服务器（' + apiUrl + '）。'
+  : '记录保存在当前浏览器，研究人员可在本机导出。';

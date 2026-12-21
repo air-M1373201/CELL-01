@@ -16,8 +16,8 @@ export const ORGANELLE_INFO: Record<OrganelleId, OrganelleInfo> = {
     label: '细胞核',
     en: 'NUCLEUS',
     tagline: '调控中心',
-    description: '遗传信息的主要储存场所，调控基因表达与细胞活动。',
-    inModel: '在虚拟细胞中，细胞核对应基因调控网络，用来模拟细胞在不同条件下的响应。',
+    description: '这里储存着细胞大部分遗传信息。',
+    inModel: '模型用它来表示细胞怎样调节基因活动。',
     color: '#B79BFF',
   },
   mitochondrion: {
@@ -25,8 +25,8 @@ export const ORGANELLE_INFO: Record<OrganelleId, OrganelleInfo> = {
     label: '线粒体',
     en: 'MITOCHONDRION',
     tagline: '能量工厂',
-    description: '参与能量代谢与信号调节，被称为细胞的“能量工厂”。',
-    inModel: '在虚拟细胞中，线粒体对应代谢与能量模块，影响细胞在压力下的反应方式。',
+    description: '它参与细胞的能量转换。',
+    inModel: '观察窗里的亮点用来示意能量活动。',
     color: '#FFB454',
   },
   membrane: {
@@ -34,8 +34,8 @@ export const ORGANELLE_INFO: Record<OrganelleId, OrganelleInfo> = {
     label: '细胞膜',
     en: 'CELL MEMBRANE',
     tagline: '边界与通道',
-    description: '包裹细胞，并通过膜上的通道与外界交换物质与信息。',
-    inModel: '在虚拟细胞中，细胞膜对应物质交换与环境感知模块，决定细胞如何“接收信号”。',
+    description: '这是细胞与外界的边界。',
+    inModel: '物质和信号可通过它进出细胞。',
     color: '#4FE6FF',
   },
 };

@@ -1,284 +1,47 @@
-import {
-  EMPTY_PERMISSIONS,
-  FULL_PERMISSIONS,
-  PERMISSION_DEFS,
-  PROTOCOL_OPTIONS,
-  QUESTION_MAP,
-  REPORT_INFO_ITEMS,
-  REAUTH_OPTIONS,
-  UPGRADE_AREAS,
-} from '../data/questions';
-import { DIRECTION_OPTION_MAP, DIRECTIONS } from '../data/directions';
-import type {
-  BranchState,
-  CollaborationModeId,
-  DirectionId,
-  DirectionContent,
-  PermissionKey,
-  PermissionSet,
-  ProtocolOptionId,
-  ReauthOptionId,
-  StoryContext,
-  GameSession,
-} from './types';
+import { DIRECTIONS } from '../data/directions';
+import { PROTOCOL_OPTIONS, UPGRADE_AREAS } from '../data/questions';
+import type { BranchState, GameSession, ProtocolOptionId, StoryContext } from './types';
 
-const PERMISSION_ON_ORDER: PermissionKey[] = ['routine', 'hypothesis', 'plan'];
-const PERMISSION_OFF_ORDER: PermissionKey[] = ['plan', 'hypothesis', 'routine'];
-
-/** 默认协作状态：站点不再询问协作模式，统一采用「助手模式」 */
-export const DEFAULT_COLLABORATION_MODE: CollaborationModeId = 'assistant';
-
-export function resolveCollaborationMode(mode: CollaborationModeId | null | undefined): CollaborationModeId {
-  return mode ?? DEFAULT_COLLABORATION_MODE;
-}
-
-export function clonePermissions(p: PermissionSet): PermissionSet {
-  return { routine: p.routine, hypothesis: p.hypothesis, plan: p.plan };
-}
-
-export function getInitialPermissions(protocol: ProtocolOptionId): PermissionSet {
-  const meta = (PROTOCOL_OPTIONS as Record<string, { permissions: PermissionSet } | undefined>)[protocol];
-  return clonePermissions(meta ? meta.permissions : EMPTY_PERMISSIONS);
-}
-
-export function permissionCount(p: PermissionSet): number {
-  return PERMISSION_ON_ORDER.reduce((sum, key) => sum + (p[key] ? 1 : 0), 0);
-}
-
-export function permissionsEqual(a: PermissionSet | null | undefined, b: PermissionSet | null | undefined): boolean {
-  if (!a || !b) return false;
-  return a.routine === b.routine && a.hypothesis === b.hypothesis && a.plan === b.plan;
-}
-
-export function permissionSummary(p: PermissionSet | null | undefined): string {
-  if (!p) return '未设置';
-  if (permissionCount(p) === 0) return '逐次确认（每次调整前均需人工确认）';
-  if (permissionCount(p) === 3) return '范围授权（预设范围内自主调整，保留完整记录）';
-  if (p.routine && !p.hypothesis && !p.plan) return '分级授权（常规操作自主，重要调整需确认）';
-  if (!p.plan) {
-    const extras = [
-      p.routine ? '常规分析操作' : null,
-      p.hypothesis ? '提出研究假设' : null,
-    ].filter(Boolean);
-    return extras.length > 0
-      ? `已暂停方案调整（保留：${extras.join('、')}）`
-      : '逐次确认（已暂停方案调整）';
-  }
-  return `自定义权限（${PERMISSION_DEFS.filter((d) => p[d.key]).map((d) => d.label).join('、')}）`;
-}
-
-export function applyReauthChoice(choice: ReauthOptionId, original: PermissionSet): PermissionSet {
-  const next = clonePermissions(original);
-  switch (choice) {
-    case 'A':
-      return next;
-    case 'B': {
-      const key = PERMISSION_OFF_ORDER.find((k) => next[k]);
-      if (key) next[key] = false;
-      return next;
-    }
-    case 'C': {
-      const key = PERMISSION_ON_ORDER.find((k) => !next[k]);
-      if (key) next[key] = true;
-      return next;
-    }
-    case 'D':
-      next.plan = false;
-      return next;
-    default:
-      return next;
-  }
-}
-
-export function resolveReauthPresetLabel(choice: ReauthOptionId, original: PermissionSet): string {
-  const preset = applyReauthChoice(choice, original);
-  return permissionSummary(preset);
-}
-
-/** Q06 五个问题按固定顺序呈现：预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证 */
-export const Q06_FIXED_ORDER: string[] = REPORT_INFO_ITEMS.map((item) => item.id);
-
-export function getQ06PresentationOrder(): string[] {
-  return [...Q06_FIXED_ORDER];
-}
-
-export function resolveDirectionForAnswer(optionId: string): { directionId: DirectionId; assignedBySystem: boolean } {
-  const mapped = DIRECTION_OPTION_MAP[optionId];
-  if (!mapped) throw new Error(`未知研究方向选项：${optionId}`);
-  return { directionId: mapped, assignedBySystem: false };
-}
-
-export function resolveDirection(session: GameSession): DirectionContent | null {
+export function resolveDirection(session: GameSession) {
   const id = session.branch.directionId;
-  return id ? DIRECTIONS[id] : null;
+  return session.schemaVersion === 2 && id ? DIRECTIONS[id] ?? null : null;
 }
 
 export function getStoryContext(session: GameSession): StoryContext {
-  const direction = resolveDirection(session);
-  const initialProtocol = session.branch.initialProtocol ?? null;
   return {
-    session,
-    branch: session.branch,
-    direction,
-    directionAssignedBySystem: Boolean(session.branch.directionAssignedBySystem),
-    collaborationMode: resolveCollaborationMode(session.branch.collaborationMode),
-    initialProtocol,
-    initialPermissions: session.branch.initialPermissions ?? null,
-    finalPermissions: session.branch.finalPermissions ?? null,
-    answers: session.answers,
+    session, branch: session.branch, answers: session.answers,
+    direction: resolveDirection(session), initialProtocol: session.branch.initialProtocol ?? null,
   };
 }
 
 export function describeBranch(branch: BranchState): string {
-  const parts: string[] = [];
-  if (branch.directionId) {
-    parts.push(`direction=${branch.directionId}${branch.directionAssignedBySystem ? '(assigned)' : ''}`);
-  }
-  if (branch.collaborationMode) parts.push(`collab=${branch.collaborationMode}`);
-  if (branch.initialProtocol) parts.push(`initial=${branch.initialProtocol}`);
-  if (branch.publishChoice) parts.push(`publish=${branch.publishChoice}`);
-  if (branch.reauthChoice) parts.push(`reauth=${branch.reauthChoice}`);
-  if (branch.finalPermissions) {
-    const p = branch.finalPermissions;
-    parts.push(`permissions=${PERMISSION_ON_ORDER.filter((k) => p[k]).join('+') || 'none'}`);
-  }
-  return parts.join(';') || 'none';
+  return [
+    branch.directionId && DIRECTIONS[branch.directionId]?.title,
+    branch.initialProtocol && '本次' + PROTOCOL_OPTIONS[branch.initialProtocol].label,
+    branch.reauthChoice && '下次' + PROTOCOL_OPTIONS[branch.reauthChoice].label,
+  ].filter(Boolean).join(' / ');
 }
 
-export const COLLAB_META: Record<
-  CollaborationModeId,
-  { label: string; shortLabel: string; description: string; voicePrefix: string; feedback: string }
-> = {
-  command: {
-    label: '指令模式',
-    shortLabel: '指令模式',
-    description: '由人类提出明确要求，AI负责执行。',
-    voicePrefix: '已按你的要求完成整理：',
-    feedback: '协作链路已设定为「指令模式」。之后，我会按你的明确指令执行，并反馈结果。',
-  },
-  assistant: {
-    label: '助手模式',
-    shortLabel: '助手模式',
-    description: 'AI主动提供分析与建议，由人类决定是否采纳。',
-    voicePrefix: '我整理了一份分析，供你参考：',
-    feedback: '协作链路已设定为「助手模式」。之后，我会主动提供分析与建议，由你决定是否采纳。',
-  },
-  collaborative: {
-    label: '协作模式',
-    shortLabel: '协作模式',
-    description: 'AI能够主动提出研究方向，并与人类共同讨论决策。',
-    voicePrefix: '我有个想法，想和你一起讨论：',
-    feedback: '协作链路已设定为「协作模式」。之后，遇到值得探索的方向，我会主动提出，我们一起讨论决策。',
-  },
+export const EXECUTION_NOTES: Record<ProtocolOptionId, string> = {
+  A: '本步已由你确认。后续各步由研究人员逐项确认。',
+  B: '研究人员已给出计划，CELL-01 按计划执行。',
+  C: 'CELL-01 已制定计划，中途变更需要人工确认。',
+  D: 'CELL-01 在获准范围内安排研究，过程全程记录。',
 };
 
-export function getVoicePrefix(mode: CollaborationModeId | null | undefined): string {
-  if (!mode) return '';
-  return COLLAB_META[mode].voicePrefix;
-}
+export const REAUTH_NOTES: Record<ProtocolOptionId, string> = {
+  A: '下一次，每一步我都会先请你确认。',
+  B: '下一次，你们定好计划，我按计划完成各个步骤。',
+  C: '下一次，我来制定并执行计划。要中途调整，我会先征求确认。',
+  D: '下一次，我会在你划定的范围内安排研究，超出范围再向你确认。',
+};
 
-export function getProtocolExecutionLine(protocol: ProtocolOptionId | null | undefined): string {
-  if (!protocol) return '';
-  const meta = (PROTOCOL_OPTIONS as Record<string, { executionLine: string } | undefined>)[protocol];
-  return meta?.executionLine ?? '';
-}
-
-export function getProtocolLabel(protocol: ProtocolOptionId | null | undefined): string {
-  if (!protocol) return '未签署';
-  const meta = (PROTOCOL_OPTIONS as Record<string, { label: string } | undefined>)[protocol];
-  return meta?.label ?? '未签署';
-}
-
-export function getUpgradeSummary(allocation: Record<string, number> | undefined) {
-  const safe = allocation ?? {};
-  const allocationList = UPGRADE_AREAS.map((area) => ({
-    id: area.id,
-    label: area.title,
-    fullLabel: area.label,
-    points: safe[area.id] ?? 0,
-  }));
-  const max = Math.max(0, ...allocationList.map((a) => a.points));
-  const topLabels = max > 0 ? allocationList.filter((a) => a.points === max).map((a) => a.label) : [];
-  return { allocationList, max, topLabels };
-}
-
-export function getUpgradeFeedbackLine(allocation: Record<string, number> | undefined): string {
-  const { topLabels, max } = getUpgradeSummary(allocation);
-  if (topLabels.length === 0) return '升级模块已记录。';
-  if (topLabels.length === 1) {
-    return `升级模块已记录：你把最多的 ${max} 个升级点投给了「${topLabels[0]}」。在后续分析中，我会优先调用这部分能力。`;
-  }
-  return `升级模块已记录：你把最多的 ${max} 个升级点同时投给了「${topLabels.join('」「')}」。在后续分析中，我会优先调用这些能力。`;
-}
-
-export function getIncidentFeedbackLine(optionId: string, direction: DirectionContent | null): string {
-  const finding = direction?.unexpectedFinding ?? '这处意料之外的变化';
-  switch (optionId) {
-    case 'A':
-      return `已记录：暂时搁置「${finding}」，优先完成原定研究任务。研究员已注意到这份异常记录，并安排了独立验证。`;
-    case 'B':
-      return `已将「${finding}」记录为待验证的研究线索。研究员随后介入，并组织独立验证。`;
-    case 'C':
-      return `我会继续针对「${finding}」开展虚拟分析，但只把它当作待验证的假设。研究员会同步组织独立验证。`;
-    case 'D':
-      return `已将「${finding}」的后续处理交由专业研究员决定。研究员随后介入，并组织独立验证。`;
-    default:
-      return '已记录处理方案。研究员随后介入，并组织独立验证。';
-  }
-}
-
-export function getPublishFeedback(optionId: string): { statusLabel: string; line: string } {
-  switch (optionId) {
-    case 'A':
-      return { statusLabel: '暂缓展示', line: '展示平台已设为「暂缓展示」：报告将等待进一步验证后再考虑公开。' };
-    case 'B':
-      return { statusLabel: '仅团队内部', line: '展示平台已更新：报告仅在科研团队内部作为初步研究线索展示，并标注不确定性。' };
-    case 'C':
-      return { statusLabel: '公开 · 附说明', line: '展示平台已更新：报告可向公众展示，页面会明确标注研究依据、局限与验证状态。' };
-    case 'D':
-      return { statusLabel: '提交研究人员评估', line: '展示平台已更新：是否公开将提交专业研究人员评估后决定。' };
-    default:
-      return { statusLabel: '待设置', line: '展示策略已记录。' };
-  }
-}
-
-export function getReauthFeedback(choice: ReauthOptionId, original: PermissionSet, final: PermissionSet): string {
-  const finalSummary = permissionSummary(final);
-  switch (choice) {
-    case 'A':
-      return `协议已重新签署：保持原有权限。当前权限：${finalSummary}。`;
-    case 'B': {
-      if (permissionsEqual(original, final) && permissionCount(original) === 0) {
-        return '协议已重新签署：选择收紧自主权限。原协议已是最严格的逐次确认模式，当前权限保持不变。';
-      }
-      return `协议已重新签署：收紧自主权限。调整后的权限：${finalSummary}。`;
-    }
-    case 'C': {
-      if (permissionsEqual(original, final) && permissionCount(original) === 3) {
-        return '协议已重新签署：选择扩大自主权限。原协议已处于最高的预设授权等级，你仍可在具体权限中作微调。';
-      }
-      return `协议已重新签署：扩大自主权限。调整后的权限：${finalSummary}。`;
-    }
-    case 'D':
-      return `协议已重新签署：已暂停 AI 自主调整虚拟研究方案的权限。当前权限：${finalSummary}。`;
-    default:
-      return '协议已更新。';
-  }
-}
-
-export function getSafeguardFeedback(ids: string[]): string {
-  const names = ids.map((id) => QUESTION_MAP.Q16.options.find((o) => o.id === id)?.title ?? id);
-  return `建设计划已写入。你最希望优先完善的三项保障机制是：「${names.join('」「')}」。`;
-}
-
-export function getReauthOption(id: string | null | undefined) {
-  return REAUTH_OPTIONS.find((o) => o.id === id) ?? null;
-}
-
-export function emptyPermissions(): PermissionSet {
-  return clonePermissions(EMPTY_PERMISSIONS);
-}
-
-export function fullPermissions(): PermissionSet {
-  return clonePermissions(FULL_PERMISSIONS);
+export function getUpgradeFeedbackLine(allocation: unknown): string {
+  if (!allocation || typeof allocation !== 'object') return '升级计划已记录。';
+  const points = allocation as Record<string, number>;
+  const max = Math.max(...UPGRADE_AREAS.map((a) => points[a.id] ?? 0));
+  if (!Number.isFinite(max) || max <= 0) return '升级计划已记录。';
+  const top = UPGRADE_AREAS.filter((a) => points[a.id] === max);
+  if (top.length === 1) return top[0].reply;
+  return '你把' + top.map((a) => a.title).join('、') + '放在了同样重要的位置。';
 }

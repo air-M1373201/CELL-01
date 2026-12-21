@@ -5,8 +5,8 @@ import { useSubmitGuard } from '../components/interactions/parts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// 回归：Q06 使用 { stay: true } 提交后组件不卸载，guard 成功路径必须复位 submitting，
-// 否则锁定报告页的「继续研究」会永久 loading 且点击被 `if (submitting) return` 吞掉。
+// 回归：Q05 提问后保留报告状态，guard 成功路径必须复位 submitting，
+// 否则锁定报告页的「提交审核」会永久 loading 且点击被 `if (submitting) return` 吞掉。
 describe('useSubmitGuard', () => {
   let root: Root | null = null;
   let container: HTMLDivElement | null = null;

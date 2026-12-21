@@ -1,19 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../ui/Icon';
 import { HoloButton } from '../ui/Holo';
 import { ConfirmBar, InteractionFrame, SelectableCard, useSubmitGuard } from './parts';
 import { useGameStore } from '../../game/store';
 import { useSfx } from '../../hooks/useSfx';
-import { DIRECTION_OPTION_MAP } from '../../data/directions';
+import { storageNotice } from '../../services/surveyService';
 import {
-  PROTOCOL_OPTIONS,
   QUESTION_MAP,
   UPGRADE_AREAS,
   UPGRADE_TOTAL_POINTS,
 } from '../../data/questions';
 import { ORGANELLE_INFO, ORGANELLE_ORDER } from '../../data/organelles';
-import type { DirectionId, ProtocolOptionId } from '../../game/types';
+
 
 /* ───────────────────────── 序章：知情同意 ───────────────────────── */
 export function ConsentPanel(): JSX.Element {
@@ -61,10 +60,11 @@ export function ConsentPanel(): JSX.Element {
   }
 
   const points = [
+    { icon: 'database', title: '数据存储', text: storageNotice },
     {
       icon: 'shield',
       title: '匿名记录',
-      text: '只生成随机匿名编号，记录选择、查阅顺序与操作时间；不收集姓名、学校、联系方式等个人信息。',
+      text: '用随机编号记录选择、作答时间和阅读记录，供 iGEM 团队统计分析。无需姓名、学校或联系方式。',
     },
     {
       icon: 'handshake',
@@ -79,7 +79,7 @@ export function ConsentPanel(): JSX.Element {
     {
       icon: 'book-open',
       title: '阅读辅助',
-      text: '剧情中出现的科普卡片与科研档案会自动收入「科普箱」，可随时打开重看，不影响当前剧情与作答。',
+      text: '科普卡片和研究档案会随剧情解锁，可随时打开查看，不影响当前剧情与作答。',
     },
   ];
 
@@ -90,7 +90,7 @@ export function ConsentPanel(): JSX.Element {
           <Icon name="fingerprint" className="h-[18px] w-[18px] text-cyanx/85" />
           <h2 className="text-[16px] font-semibold text-frost">连接前说明</h2>
         </div>
-        <span className="text-[11.5px] text-frost/45">约 5–7 分钟</span>
+        <span className="text-[11.5px] text-frost/45">约 5–8 分钟</span>
       </div>
 
       <ul className="mt-4 space-y-3.5">
@@ -124,15 +124,10 @@ export function ConsentPanel(): JSX.Element {
 export function InvitationsChoice(): JSX.Element {
   const question = QUESTION_MAP.Q01;
   const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
   const sfx = useSfx();
   const [selected, setSelected] = useState<string | null>(null);
   const { guard, submitting, error } = useSubmitGuard();
 
-  useEffect(() => {
-    const dir = selected ? (DIRECTION_OPTION_MAP[selected] as DirectionId | undefined) : undefined;
-    setPreview({ selectedOptionId: selected, directionId: dir });
-  }, [selected, setPreview]);
 
   const pick = (id: string) => {
     setSelected(id);
@@ -157,7 +152,7 @@ export function InvitationsChoice(): JSX.Element {
             disabled={!selected}
             loading={submitting}
             onClick={() => void submit()}
-            hint="确认后，后续的报告与事件将围绕所选方向展开；所有方向都经历相同的验证流程。"
+            hint="选中后可改选，确认后开启对应的研究任务。"
           />
         </>
       }
@@ -181,8 +176,9 @@ export function InvitationsChoice(): JSX.Element {
 /* ───────────────────────── Q02 系统升级计划 ───────────────────────── */
 export function UpgradeConsole(): JSX.Element {
   const question = QUESTION_MAP.Q02;
+  const order = useGameStore((s) => s.session?.optionOrders?.Q02);
+  const areas = order ? order.map((id) => UPGRADE_AREAS.find((area) => area.id === id)!) : UPGRADE_AREAS;
   const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
   const sfx = useSfx();
   const [allocation, setAllocation] = useState<Record<string, number>>(() =>
     Object.fromEntries(UPGRADE_AREAS.map((a) => [a.id, 0])),
@@ -194,9 +190,6 @@ export function UpgradeConsole(): JSX.Element {
   const max = Math.max(0, ...Object.values(allocation));
   const topNames = max > 0 ? UPGRADE_AREAS.filter((a) => allocation[a.id] === max).map((a) => a.title) : [];
 
-  useEffect(() => {
-    setPreview({ allocation });
-  }, [allocation, setPreview]);
 
   const change = (id: string, delta: number) => {
     setAllocation((prev) => {
@@ -243,7 +236,7 @@ export function UpgradeConsole(): JSX.Element {
       }
     >
       <div className="border border-frost/10 bg-ink/25 px-3 sm:px-3.5">
-        {UPGRADE_AREAS.map((area) => {
+        {areas.map((area) => {
           const pts = allocation[area.id] ?? 0;
           return (
             <div
@@ -256,7 +249,7 @@ export function UpgradeConsole(): JSX.Element {
               />
               <div className="min-w-0 flex-1">
                 <div className="text-[13.5px] font-medium text-frost">{area.title}</div>
-                <div className="truncate text-[11.5px] text-frost/50">{area.description}</div>
+                <div className="text-[11.5px] text-frost/50">{area.description}</div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <button
@@ -292,7 +285,7 @@ export function UpgradeConsole(): JSX.Element {
       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] leading-relaxed text-frost/40">
         <span className="flex items-center gap-1.5">
           <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-cyanx/60" />
-          五项均为已有基础能力，6 个升级点只代表下一阶段的额外优化优先级。
+          0 点表示本次不优先升级。点数用完后，可以先减再加。
         </span>
         <button
           type="button"
@@ -309,70 +302,63 @@ export function UpgradeConsole(): JSX.Element {
   );
 }
 
-/* ───────────────────────── Q04 签署权限协议 ───────────────────────── */
 export function ProtocolChoice(): JSX.Element {
-  const question = QUESTION_MAP.Q04;
-  const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
+  const taskId = useGameStore((s) => s.session!.id);
+  const sign = useGameStore((s) => s.signProtocol);
   const sfx = useSfx();
-  const [selected, setSelected] = useState<ProtocolOptionId | null>(null);
   const { guard, submitting, error } = useSubmitGuard();
-
-  useEffect(() => {
-    setPreview({
-      protocol: selected ?? undefined,
-      permissions: selected ? PROTOCOL_OPTIONS[selected].permissions : undefined,
-      originalPermissions: undefined,
-    });
-  }, [selected, setPreview]);
-
-  const submit = () =>
-    guard(async () => {
-      if (!selected) return;
-      sfx('confirm');
-      await answerQuestion('Q04', { optionIds: [selected] });
-    });
-
+  const key = 'cell01.draft.' + taskId;
+  const [draft, setDraft] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(window.sessionStorage.getItem(key) ?? '{}') ?? {}; }
+    catch { return {}; }
+  });
+  const [failed, setFailed] = useState(false);
+  const first = QUESTION_MAP['Q03-1'];
+  const second = QUESTION_MAP['Q03-2'];
+  const ready = [first, second].every((q) => q.options.some((opt) => draft[q.id] === opt.id));
+  const choose = (id: string, value: string) => {
+    const next = { ...draft, [id]: value };
+    setDraft(next);
+    sfx('select');
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify(next));
+      setFailed(false);
+    } catch { setFailed(true); }
+  };
   return (
-    <InteractionFrame
-      question={question}
-      footer={
-        <>
-          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label="签署权限协议"
-            icon="shield-check"
-            disabled={!selected}
-            loading={submitting}
-            onClick={() => void submit()}
-            hint="签署后，CELL-01 会按协议规定的方式请求确认或执行操作，并保留操作记录。"
-          />
-        </>
-      }
-    >
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {question.options.map((opt) => (
-          <SelectableCard
-            key={opt.id}
-            icon={opt.icon}
-            title={opt.title ?? opt.label}
-            description={opt.description}
-            selected={selected === opt.id}
-            onClick={() => {
-              setSelected(opt.id as ProtocolOptionId);
-              sfx('select');
-            }}
-          />
-        ))}
-      </div>
-    </InteractionFrame>
+    <div className="space-y-4">
+      <h2 className="text-sm font-semibold text-cyanx">科研协作协议</h2>
+      <p className="text-xs leading-relaxed text-frost/70">两项可以选得不同。无论选哪种权限，所有操作都会留下记录。</p>
+      {[first, second].map((q) => (
+        <fieldset key={q.id}>
+          <legend className="mb-2 text-sm font-semibold leading-relaxed text-frost">
+            {q.prompt}
+            {!draft[q.id] && <span className="ml-2 text-xs text-cyanx">待选择</span>}
+          </legend>
+          <div className="space-y-2">
+            {q.options.map((o) => (
+              <SelectableCard key={o.id} selected={draft[q.id] === o.id} icon={o.icon} title={o.label}
+                tag={o.id} description={o.description} onClick={() => choose(q.id, o.id)} disabled={submitting} />
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {failed && <p role="alert">草稿未能保存，请在刷新前完成签署。</p>}
+      {error && <p role="alert">{error}</p>}
+      <ConfirmBar label="签署科研协作协议" icon="scroll-text" disabled={!ready} loading={submitting}
+        hint={ready ? '确认后将同时保存两项选择。' : '请分别选择理想能力和实际权限。'}
+        onClick={() => void guard(async () => {
+          sfx('seal');
+          await sign(draft[first.id], draft[second.id]);
+        })} />
+    </div>
   );
 }
 
-/* ───────────────────────── 第三章：探索虚拟细胞（非题目） ───────────────────────── */
 export function OrganelleExplorer(): JSX.Element {
   const organelle = useGameStore((s) => s.preview.organelle ?? null);
   const setPreview = useGameStore((s) => s.setPreview);
+  const reduced = useGameStore((s) => s.settings.reducedMotion);
   const advance = useGameStore((s) => s.advance);
   const sfx = useSfx();
   const [busy, setBusy] = useState(false);
@@ -383,7 +369,14 @@ export function OrganelleExplorer(): JSX.Element {
     setBusy(true);
     sfx('scan');
     try {
-      await advance();
+      const task = useGameStore.getState().session;
+      setPreview({ scanning: true });
+      if (!reduced) await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      const current = useGameStore.getState().session;
+      if (current?.id === task?.id && current?.currentNodeId === 'ch3_explore') {
+        await advance();
+        setPreview({ scanning: false });
+      }
     } finally {
       setBusy(false);
     }

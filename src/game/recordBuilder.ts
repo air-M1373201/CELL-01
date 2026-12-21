@@ -1,34 +1,12 @@
 import { CHAPTER_MAP } from '../data/chapters';
+import { DIRECTION_OPTION_MAP } from '../data/directions';
 import {
-  PROTOCOL_OPTIONS,
-  TRUST_STAGES,
-  UPGRADE_AREAS,
-  UPGRADE_TOTAL_POINTS,
-  getOptionLabel,
-  getQuestion,
-  getTrustOption,
+  REPORT_INFO_ITEMS, UPGRADE_AREAS, UPGRADE_TOTAL_POINTS, TRUST_STAGES,
+  getOptionLabel, getQuestion, getTrustOption, SAFEGUARD_TARGET_COUNT,
 } from '../data/questions';
-import {
-  applyReauthChoice,
-  clonePermissions,
-  describeBranch,
-  getInitialPermissions,
-  getPublishFeedback,
-  getQ06PresentationOrder,
-  permissionsEqual,
-  resolveDirectionForAnswer,
-  resolveReauthPresetLabel,
-} from './branching';
+import { describeBranch } from './branching';
 import type {
-  AnswerRecord,
-  BranchState,
-  GameSession,
-  PermissionSet,
-  ProtocolOptionId,
-  QuestionId,
-  ReauthOptionId,
-  ResponseRecord,
-  TrustOptionId,
+  AnswerRecord, BranchState, GameSession, ProtocolOptionId, QuestionId, ResponseRecord,
 } from './types';
 
 export interface AnswerPayload {
@@ -44,35 +22,23 @@ export interface BuiltAnswer {
   trustScore: number | null;
 }
 
-const VALID_TRUST_IDS: TrustOptionId[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 
-function cloneBranch(branch: BranchState): BranchState {
+function shuffle(ids: string[], random: () => number): string[] {
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
+}
+
+// Only generate orders at session creation. Rendering and restoring are deterministic.
+export function createOptionOrders(random = Math.random): NonNullable<GameSession['optionOrders']> {
+  const ids = (id: QuestionId) => getQuestion(id).options.map((o) => o.id);
   return {
-    ...branch,
-    initialPermissions: branch.initialPermissions ? clonePermissions(branch.initialPermissions) : undefined,
-    finalPermissions: branch.finalPermissions ? clonePermissions(branch.finalPermissions) : undefined,
+    Q02: shuffle(ids('Q02'), random),
+    Q04: [...shuffle(ids('Q04').filter((id) => id !== 'G'), random), 'G'],
+    Q08: shuffle(ids('Q08'), random),
   };
-}
-
-export function sanitizePermissionSet(input: unknown): PermissionSet | null {
-  if (!input || typeof input !== 'object') return null;
-  const raw = input as Record<string, unknown>;
-  if (typeof raw.routine !== 'boolean' || typeof raw.hypothesis !== 'boolean' || typeof raw.plan !== 'boolean') {
-    return null;
-  }
-  return { routine: raw.routine, hypothesis: raw.hypothesis, plan: raw.plan };
-}
-
-function validUnique(order: string[], allowed: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const id of order) {
-    if (allowed.includes(id) && !seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
 }
 
 export function createAnswerForQuestion(params: {
@@ -82,177 +48,96 @@ export function createAnswerForQuestion(params: {
   branchBefore: BranchState;
   answeredAt: string;
   responseTimeMs: number;
+  presentationOrder?: string[];
 }): BuiltAnswer {
-  const { questionId, payload, branchBefore, answeredAt } = params;
+  const { questionId, payload, branchBefore, answeredAt, presentationOrder } = params;
+  const question = getQuestion(questionId);
   const responseTimeMs = Math.max(0, Math.round(params.responseTimeMs));
-  const branchAfter = cloneBranch(branchBefore);
-  let optionIds: string[] = [];
+  const branchAfter = { ...branchBefore };
+  let optionIds = [...(payload.optionIds ?? [])];
+  const skipped = questionId === 'Q09' && !!payload.skipped;
   let answerText = '';
-  let answerData: Record<string, unknown> = { ...(payload.answerData ?? {}) };
-  let skipped = Boolean(payload.skipped);
+  let answerData: Record<string, unknown> = {};
   let trustScore: number | null = null;
+  const allowed = question.options.map((o) => o.id);
+  if (question.kind === 'single' || question.kind === 'trust' || question.kind === 'multi') {
+    if (!optionIds.length || optionIds.some((id) => !allowed.includes(id)) ||
+        new Set(optionIds).size !== optionIds.length ||
+        (question.kind !== 'multi' && optionIds.length !== 1)) {
+      throw new Error('请选择有效的选项。');
+    }
+  }
+  const id = optionIds[0];
 
   switch (questionId) {
-    case 'Q01': {
-      const id = payload.optionIds?.[0] ?? '';
-      if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一个研究方向。');
-      const resolved = resolveDirectionForAnswer(id);
-      optionIds = [id];
-      branchAfter.directionId = resolved.directionId;
-      branchAfter.directionAssignedBySystem = resolved.assignedBySystem;
-      answerData = {
-        requestedOptionId: id,
-        assignedDirection: resolved.directionId,
-        assignedBySystem: resolved.assignedBySystem,
-      };
+    case 'Q01':
+      branchAfter.directionId = DIRECTION_OPTION_MAP[id];
+      answerData = { assignedDirection: branchAfter.directionId };
       break;
-    }
     case 'Q02': {
-      const raw = (payload.answerData?.allocation as Record<string, unknown> | undefined) ?? {};
+      const raw = payload.answerData?.allocation;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+          Object.keys(raw).some((key) => !allowed.includes(key))) throw new Error('升级项目无效。');
       const allocation: Record<string, number> = {};
-      let sum = 0;
       for (const area of UPGRADE_AREAS) {
-        const value = Number(raw[area.id] ?? 0);
-        if (!Number.isInteger(value) || value < 0 || value > UPGRADE_TOTAL_POINTS) {
+        const value = (raw as Record<string, unknown>)[area.id] ?? 0;
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > UPGRADE_TOTAL_POINTS)
           throw new Error('升级点必须是非负整数。');
-        }
         allocation[area.id] = value;
-        sum += value;
       }
-      if (sum !== UPGRADE_TOTAL_POINTS) throw new Error(`需要分配完 ${UPGRADE_TOTAL_POINTS} 个升级点。`);
-      optionIds = UPGRADE_AREAS.filter((a) => allocation[a.id] > 0).map((a) => a.id);
+      const totalPoints = Object.values(allocation).reduce((sum, n) => sum + n, 0);
+      if (totalPoints !== UPGRADE_TOTAL_POINTS) throw new Error('请用完 4 个升级点。');
       const max = Math.max(...Object.values(allocation));
-      answerData = {
-        allocation,
-        totalPoints: UPGRADE_TOTAL_POINTS,
-        topAreas: UPGRADE_AREAS.filter((a) => allocation[a.id] === max).map((a) => a.id),
-      };
+      optionIds = allowed.filter((key) => allocation[key] > 0);
+      answerData = { allocation, totalPoints, topAreas: optionIds.filter((key) => allocation[key] === max) };
       break;
     }
-    case 'Q04': {
-      const id = (payload.optionIds?.[0] ?? '') as ProtocolOptionId;
-      if (!['A', 'B', 'C'].includes(id)) throw new Error('请选择一种权限协议。');
-      const perms = getInitialPermissions(id);
-      optionIds = [id];
-      branchAfter.initialProtocol = id;
-      branchAfter.initialPermissions = clonePermissions(perms);
-      branchAfter.finalPermissions = clonePermissions(perms);
-      answerData = { protocol: id, effectiveLabel: PROTOCOL_OPTIONS[id].label, permissions: perms };
+    case 'Q03-1':
+      branchAfter.idealProtocol = id as ProtocolOptionId;
       break;
-    }
+    case 'Q03-2':
+      branchAfter.initialProtocol = id as ProtocolOptionId;
+      break;
+    case 'Q04':
+      if (optionIds.length > 2 || (optionIds.includes('G') && optionIds.length !== 1))
+        throw new Error('最多选择两项，暂无特别顾虑需单选。');
+      break;
     case 'Q05':
-    case 'Q07': {
-      const id = payload.optionIds?.[0] ?? '';
-      const allowed = getQuestion(questionId).options.map((o) => o.id);
-      if (!allowed.includes(id)) throw new Error('请选择处理方案。');
-      optionIds = [id];
-      if (questionId === 'Q07') {
-        branchAfter.publishChoice = id;
-        answerData = { optionId: id, statusLabel: getPublishFeedback(id).statusLabel };
-      } else {
-        answerData = { optionId: id };
-      }
+      answerData = { presentationOrder: [id, ...REPORT_INFO_ITEMS.map((item) => item.id).filter((key) => key !== id)] };
       break;
-    }
-    case 'Q06': {
-      const allowed = getQuestion('Q06').options.map((o) => o.id);
-      const raw = payload.optionIds ?? [];
-      const selected = validUnique(raw, allowed);
-      if (raw.length !== 2 || selected.length !== 2) {
-        throw new Error('请选择你最关注的两项信息。');
-      }
-      optionIds = selected;
-      skipped = false;
-      answerData = {
-        selected,
-        presentationOrder: getQ06PresentationOrder(),
-        submitted: true,
-        submittedAt: answeredAt,
-      };
-      break;
-    }
-    case 'Q08':
-    case 'Q11':
-    case 'Q12':
-    case 'Q14': {
-      const id = payload.optionIds?.[0] ?? '';
-      if (!VALID_TRUST_IDS.includes(id as TrustOptionId)) throw new Error('请选择你的信任判断。');
+    case 'Q06-1':
+    case 'Q06-2':
+    case 'Q06-3': {
       const opt = getTrustOption(id)!;
-      const stage = TRUST_STAGES.find((s) => s.questionId === questionId);
-      optionIds = [id];
       trustScore = opt.score;
-      answerData = { trustScore: opt.score, trustLabel: opt.label, stage: stage?.key ?? null };
+      answerData = { trustScore, trustLabel: opt.label, stage: TRUST_STAGES.find((s) => s.questionId === questionId)!.key };
       break;
     }
-    case 'Q15': {
-      const id = (payload.optionIds?.[0] ?? '') as ReauthOptionId;
-      if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一种权限调整方案。');
-      const originalProtocol = (branchBefore.initialProtocol ?? 'A') as ProtocolOptionId;
-      const originalPermissions = clonePermissions(
-        branchBefore.initialPermissions ?? getInitialPermissions(originalProtocol),
-      );
-      const presetPermissions = applyReauthChoice(id, originalPermissions);
-      const submitted = sanitizePermissionSet(payload.answerData?.finalPermissions);
-      const finalPermissions = submitted ?? presetPermissions;
-      optionIds = [id];
-      branchAfter.reauthChoice = id;
-      branchAfter.finalPermissions = clonePermissions(finalPermissions);
-      answerData = {
-        choice: id,
-        originalProtocol,
-        originalPermissions,
-        presetPermissions,
-        presetSummary: resolveReauthPresetLabel(id, originalPermissions),
-        finalPermissions,
-        permissionsModifiedByUser: !permissionsEqual(presetPermissions, finalPermissions),
-      };
+    case 'Q07':
+      branchAfter.reauthChoice = id as ProtocolOptionId;
+      answerData = { originalProtocol: branchBefore.initialProtocol, choice: id };
       break;
-    }
-    case 'Q16': {
-      const allowed = getQuestion('Q16').options.map((o) => o.id);
-      const order = validUnique(payload.optionIds ?? [], allowed);
-      if (order.length !== 3) throw new Error('请选择恰好三项保障机制。');
-      optionIds = order;
-      answerData = { selections: order, selectionOrder: order, targetCount: 3 };
+    case 'Q08':
+      if (optionIds.length !== SAFEGUARD_TARGET_COUNT) throw new Error('请恰好选择两项建议。');
       break;
-    }
-    case 'Q17': {
-      const text = (payload.answerText ?? '').trim();
-      if (skipped) {
-        optionIds = ['SKIP'];
-        answerText = '';
-        answerData = { length: 0, skipped: true };
-      } else {
-        if (!text) throw new Error('请写下你的建议，或选择跳过。');
-        if (text.length > 500) throw new Error('建议内容请控制在 500 字以内。');
-        optionIds = ['OPEN'];
-        answerText = text;
-        answerData = { length: text.length, skipped: false };
-      }
+    case 'Q09':
+      answerText = skipped ? '' : (payload.answerText ?? '').trim();
+      if (!skipped && (!answerText || answerText.length > 500)) throw new Error('请写下 1 至 500 字的留言，或选择跳过。');
+      optionIds = [skipped ? 'SKIP' : 'OPEN'];
+      answerData = { skipped, length: answerText.length };
       break;
-    }
-    default:
-      throw new Error(`未支持的题目类型：${questionId}`);
   }
-
-  const optionLabels = optionIds.map((id) => {
-    if (questionId === 'Q17') return id === 'SKIP' ? '跳过（选填）' : '开放式回答';
-    return getOptionLabel(questionId, id);
-  });
-
+  if (presentationOrder && ['Q02', 'Q04', 'Q08'].includes(questionId)) {
+    if (presentationOrder.length !== allowed.length || !allowed.every((id) => presentationOrder.includes(id)) ||
+        (questionId === 'Q04' && presentationOrder.at(-1) !== 'G')) throw new Error('选项顺序异常。');
+    answerData.presentationOrder = [...presentationOrder];
+  }
+  const optionLabels = questionId === 'Q09'
+    ? [skipped ? '跳过（选填）' : '开放式回答']
+    : optionIds.map((key) => getOptionLabel(questionId, key));
   return {
-    answer: {
-      questionId,
-      optionIds,
-      optionLabels,
-      answerText,
-      answerData,
-      skipped: questionId === 'Q17' ? skipped : false,
-      answeredAt,
-      responseTimeMs,
-    },
-    branchAfter,
-    trustScore,
+    answer: { questionId, optionIds, optionLabels, answerText, answerData, skipped, answeredAt, responseTimeMs },
+    branchAfter, trustScore,
   };
 }
 
@@ -268,6 +153,7 @@ export function createResponseRecord(params: {
   const chapter = CHAPTER_MAP[question.chapterId];
   const dimensions = [question.dimension, ...(question.secondaryDimensions ?? [])];
   return {
+    schemaVersion: session.schemaVersion,
     id: `${session.id}:${questionId}`,
     sessionId: session.id,
     participantId: session.participantId,

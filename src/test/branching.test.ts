@@ -1,178 +1,154 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_COLLABORATION_MODE,
-  applyReauthChoice,
-  clonePermissions,
-  describeBranch,
-  getInitialPermissions,
-  getProtocolLabel,
-  getPublishFeedback,
-  getQ06PresentationOrder,
-  getStoryContext,
-  getUpgradeSummary,
-  permissionCount,
-  permissionSummary,
-  permissionsEqual,
-  resolveCollaborationMode,
-  resolveDirection,
-  resolveDirectionForAnswer,
-  resolveReauthPresetLabel,
+  EXECUTION_NOTES, REAUTH_NOTES, describeBranch, getStoryContext, getUpgradeFeedbackLine, resolveDirection,
 } from '../game/branching';
-import { REPORT_INFO_ITEMS } from '../data/questions';
-import { makeSession, DEFAULT_ALLOCATION } from './helpers';
+import { DIRECTIONS, DIRECTION_ORDER, PREDICTION, RESEARCH_TOPIC } from '../data/directions';
+import { getKnowledgeSummary, KNOWLEDGE_MAP } from '../data/knowledge';
+import { UPGRADE_AREAS } from '../data/questions';
+import { STORY_NODE_MAP } from '../data/story';
+import { createAnswerForQuestion, type AnswerPayload } from '../game/recordBuilder';
+import type { BranchState, GameSession, QuestionId, StoryContext } from '../game/types';
 
-describe('权限模型', () => {
-  it('三种初始协议的权限配置与正式题目一致，旧协议 D 安全回退', () => {
-    expect(getInitialPermissions('A')).toEqual({ routine: false, hypothesis: false, plan: false });
-    expect(getInitialPermissions('B')).toEqual({ routine: true, hypothesis: false, plan: false });
-    expect(getInitialPermissions('C')).toEqual({ routine: true, hypothesis: true, plan: true });
-    // 旧存档中已下线的协议 D 回退为逐次确认，不抛错
-    expect(getInitialPermissions('D' as never)).toEqual({ routine: false, hypothesis: false, plan: false });
-    expect(getInitialPermissions('C')).not.toBe(getInitialPermissions('C'));
-    expect(permissionCount(getInitialPermissions('A'))).toBe(0);
-    expect(permissionCount(getInitialPermissions('B'))).toBe(1);
-    expect(permissionCount(getInitialPermissions('C'))).toBe(3);
-  });
+const time = '2026-01-01T00:00:00.000Z';
+function session(branch: BranchState = {}): GameSession {
+  return {
+    id: 'task', participantId: 'test', isDemo: false, schemaVersion: 2,
+    startedAt: time, createdAt: time, updatedAt: time, completedAt: null, status: 'in_progress',
+    currentNodeId: 'ch1_q01', nodeEnteredAt: Date.parse(time), consent: true, branch, answers: {},
+  };
+}
 
-  it('重新签署协议（Q15）各方案的预设调整', () => {
-    const none = { routine: false, hypothesis: false, plan: false };
-    const routineOnly = { routine: true, hypothesis: false, plan: false };
-    const all = { routine: true, hypothesis: true, plan: true };
+function lines(node: string, ctx: StoryContext) {
+  return STORY_NODE_MAP[node].dialogue(ctx).map(line => line.text).join('\n');
+}
 
-    expect(applyReauthChoice('A', routineOnly)).toEqual(routineOnly);
-
-    expect(applyReauthChoice('B', all)).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect(applyReauthChoice('B', { routine: true, hypothesis: true, plan: false })).toEqual(routineOnly);
-    expect(applyReauthChoice('B', routineOnly)).toEqual(none);
-    expect(applyReauthChoice('B', none)).toEqual(none);
-
-    expect(applyReauthChoice('C', none)).toEqual(routineOnly);
-    expect(applyReauthChoice('C', routineOnly)).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect(applyReauthChoice('C', { routine: true, hypothesis: true, plan: false })).toEqual(all);
-    expect(applyReauthChoice('C', all)).toEqual(all);
-
-    expect(applyReauthChoice('D', all)).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect(applyReauthChoice('D', routineOnly)).toEqual(routineOnly);
-    expect(applyReauthChoice('D', none)).toEqual(none);
-  });
-
-  it('applyReauthChoice 不修改传入对象', () => {
-    const original = { routine: true, hypothesis: false, plan: false };
-    const out = applyReauthChoice('C', original);
-    expect(original).toEqual({ routine: true, hypothesis: false, plan: false });
-    expect(out).not.toBe(original);
-  });
-
-  it('权限摘要文案覆盖全部权限组合', () => {
-    expect(permissionSummary(null)).toBe('未设置');
-    expect(permissionSummary({ routine: false, hypothesis: false, plan: false })).toBe('逐次确认（每次调整前均需人工确认）');
-    expect(permissionSummary({ routine: true, hypothesis: true, plan: true })).toBe('范围授权（预设范围内自主调整，保留完整记录）');
-    expect(permissionSummary({ routine: true, hypothesis: false, plan: false })).toBe('分级授权（常规操作自主，重要调整需确认）');
-    expect(permissionSummary({ routine: true, hypothesis: true, plan: false })).toBe('已暂停方案调整（保留：常规分析操作、提出研究假设）');
-    expect(permissionSummary({ routine: false, hypothesis: true, plan: false })).toBe('已暂停方案调整（保留：提出研究假设）');
-    expect(permissionSummary({ routine: true, hypothesis: false, plan: true })).toContain('自定义权限');
-    expect(permissionSummary({ routine: false, hypothesis: true, plan: true })).toContain('自定义权限');
-    expect(permissionSummary({ routine: false, hypothesis: false, plan: true })).toContain('自定义权限');
-  });
-
-  it('preset 标签与权限相等判断', () => {
-    expect(resolveReauthPresetLabel('D', getInitialPermissions('C'))).toContain('已暂停方案调整');
-    expect(permissionsEqual(getInitialPermissions('B'), { routine: true, hypothesis: false, plan: false })).toBe(true);
-    expect(permissionsEqual(getInitialPermissions('A'), { routine: false, hypothesis: false, plan: false })).toBe(true);
-    expect(permissionsEqual(getInitialPermissions('A'), getInitialPermissions('B'))).toBe(false);
-    expect(permissionsEqual(null, getInitialPermissions('A'))).toBe(false);
-    expect(clonePermissions(getInitialPermissions('C'))).not.toBe(getInitialPermissions('C'));
-  });
-});
-
-describe('研究方向解析', () => {
-  it('A–D 直接映射到四个研究方向，不再提供随机分配选项', () => {
-    expect(resolveDirectionForAnswer('A')).toEqual({ directionId: 'disease', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('B')).toEqual({ directionId: 'drug', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('C')).toEqual({ directionId: 'personalized', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('D')).toEqual({ directionId: 'basic', assignedBySystem: false });
-    // 已删除的 E 选项与非法选项均抛错
-    expect(() => resolveDirectionForAnswer('E')).toThrow();
-    expect(() => resolveDirectionForAnswer('Z')).toThrow();
-  });
-
-  it('同一选项多次解析结果完全一致', () => {
-    expect(resolveDirectionForAnswer('B')).toEqual(resolveDirectionForAnswer('B'));
-  });
-});
-
-describe('Q06 五问呈现顺序', () => {
-  it('固定为 预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证，多次获取一致', () => {
-    const first = getQ06PresentationOrder();
-    const again = getQ06PresentationOrder();
-    expect(first).toEqual(['basis', 'process', 'limitations', 'human_review', 'validation']);
-    expect(again).toEqual(first);
-    expect(first).not.toBe(again);
-    expect(REPORT_INFO_ITEMS.map((i) => i.id)).toEqual([
-      'basis',
-      'process',
-      'limitations',
-      'human_review',
-      'validation',
-    ]);
-    expect(REPORT_INFO_ITEMS.map((i) => i.shortTitle)).toEqual([
-      '预测依据',
-      '推理过程',
-      '出错可能',
-      '专业人员审核',
-      '真实实验验证',
-    ]);
-  });
-});
-
-describe('剧情上下文与反馈辅助', () => {
-  it('getStoryContext 携带 branch 与方向内容', () => {
-    const session = makeSession();
-    const ctx = getStoryContext(session);
-    expect(ctx.branch).toEqual(session.branch);
-    expect(ctx.direction?.id).toBe('disease');
-    expect(ctx.collaborationMode).toBe('assistant');
+describe('Direction-specific narrative', () => {
+  it.each([
+    ['A', 'health', '医疗健康', '炎症反应'],
+    ['B', 'agriculture', '农业与食品', '模拟干旱'],
+    ['C', 'environment', '环境保护', '污染物'],
+    ['D', 'basic', '基础生命科学', '反复启动'],
+  ] as const)('routes invitation %s to %s and preserves shared evidence', (option, id, title, keyword) => {
+    const { branchAfter } = createAnswerForQuestion({
+      sessionId: 'task', questionId: 'Q01', payload: { optionIds: [option] },
+      branchBefore: {}, answeredAt: time, responseTimeMs: 1,
+    });
+    const task = session({ ...branchAfter, initialProtocol: 'B' });
+    const ctx = getStoryContext(task);
+    const direction = DIRECTIONS[id];
+    expect(resolveDirection(task)).toBe(direction);
+    expect(ctx.direction?.title).toBe(title);
+    expect(ctx.branch).toEqual(task.branch);
+    expect(ctx.answers).toEqual(task.answers);
     expect(ctx.initialProtocol).toBe('B');
-    expect(ctx.initialPermissions).toEqual({ routine: true, hypothesis: false, plan: false });
-    expect(resolveDirection(session)?.id).toBe('disease');
-    expect(resolveDirection({ ...session, branch: {} })).toBeNull();
+    const invitation = lines('ch1_fb01', ctx);
+    expect(invitation).toContain(direction.reply);
+    expect(invitation).toContain(RESEARCH_TOPIC);
+    expect(getKnowledgeSummary(KNOWLEDGE_MAP.k01, id)).toContain(direction.example);
+    const discovery = lines('ch3_q04', ctx);
+    expect(discovery).toContain(direction.observation);
+    expect(discovery).toContain(direction.unexpectedFinding);
+    expect(discovery).toContain(keyword);
+    expect(discovery).toContain('我已经启动了第一轮');
+    expect(discovery.indexOf('我已经启动了第一轮')).toBeLessThan(discovery.indexOf(direction.unexpectedFinding));
+    expect(lines('ch3_q05', ctx)).toContain(title);
+    expect(lines('ch4_q06_1', ctx)).toContain(PREDICTION);
+    const ending = lines('ch6_end', ctx);
+    expect(ending).toContain(direction.outlook);
+    for (const other of DIRECTION_ORDER.filter(key => key !== id)) {
+      expect(invitation).not.toContain(DIRECTIONS[other].reply);
+      expect(discovery).not.toContain(DIRECTIONS[other].unexpectedFinding);
+      expect(ending).not.toContain(DIRECTIONS[other].outlook);
+    }
   });
 
-  it('默认协作状态恒为助手模式，旧会话缺省时安全回退', () => {
-    expect(DEFAULT_COLLABORATION_MODE).toBe('assistant');
-    expect(resolveCollaborationMode(undefined)).toBe('assistant');
-    expect(resolveCollaborationMode(null)).toBe('assistant');
-    expect(resolveCollaborationMode('assistant')).toBe('assistant');
-    const session = makeSession();
-    const ctx = getStoryContext({ ...session, branch: { directionId: 'drug' } });
-    expect(ctx.collaborationMode).toBe('assistant');
-    expect(ctx.initialProtocol).toBeNull();
-    expect(ctx.initialPermissions).toBeNull();
+  it('does not invent a direction for a new session or reinterpret version 1 answers', () => {
+    expect(resolveDirection(session())).toBeNull();
+    expect(resolveDirection({ ...session({ directionId: 'basic' }), schemaVersion: 1 })).toBeNull();
+    expect(getStoryContext(session()).initialProtocol).toBeNull();
+    expect(describeBranch({})).toBe('');
   });
 
-  it('describeBranch 汇总分支状态', () => {
-    const branch = makeSession().branch;
-    const text = describeBranch(branch);
-    expect(text).toContain('direction=disease');
-    expect(text).toContain('collab=assistant');
-    expect(text).toContain('initial=B');
-    expect(text).toContain('publish=C');
-    expect(text).toContain('reauth=A');
-    expect(text).toContain('permissions=routine');
-    expect(describeBranch({})).toBe('none');
-    expect(describeBranch({ directionId: 'drug', directionAssignedBySystem: true })).toContain('direction=drug(assigned)');
+  it('keeps the three evidence panels identical across directions, point allocations and previous ratings', () => {
+    const base = getStoryContext(session({ directionId: 'health', initialProtocol: 'A' }));
+    const answers: [QuestionId, AnswerPayload][] = [
+      ['Q02', { answerData: { allocation: { efficiency: 4 } } }],
+      ['Q06-1', { optionIds: ['T5'] }],
+      ['Q06-2', { optionIds: ['T6'] }],
+    ];
+    for (const directionId of DIRECTION_ORDER) {
+      const task = session({ directionId, idealProtocol: 'C', initialProtocol: 'D' });
+      for (const [questionId, payload] of answers) {
+        task.answers[questionId] = createAnswerForQuestion({
+          sessionId: task.id, questionId, branchBefore: task.branch, answeredAt: time, responseTimeMs: 1,
+          payload,
+        }).answer;
+      }
+      const ctx = getStoryContext(task);
+      for (const node of ['ch4_q06_1', 'ch5_q06_2', 'ch5_q06_3', 'ch5_q07']) {
+        const message = lines(node, ctx);
+        expect(message).toEqual(lines(node, base));
+        expect(message).not.toMatch(/非常有信心|信息不足，无法判断|范围授权/);
+      }
+    }
+  });
+});
+
+describe('Protocol receipts', () => {
+  it('uses actual authorization for execution and only the new choice for the second receipt', () => {
+    const levels = ['A', 'B', 'C', 'D'] as const;
+    expect(new Set(Object.values(EXECUTION_NOTES)).size).toBe(4);
+    expect(new Set(Object.values(REAUTH_NOTES)).size).toBe(4);
+    for (const initialProtocol of levels) {
+      for (const reauthChoice of levels) {
+        const branch = { directionId: 'basic', idealProtocol: 'D', initialProtocol, reauthChoice } as const;
+        const ctx = getStoryContext(session(branch));
+        expect(STORY_NODE_MAP.ch3_q04.dialogue(ctx)[0]).toEqual({
+          speaker: 'system', text: EXECUTION_NOTES[initialProtocol],
+        });
+        expect(STORY_NODE_MAP.ch5_fb07.dialogue(ctx)[0]).toEqual({
+          speaker: 'cell', text: REAUTH_NOTES[reauthChoice],
+        });
+      }
+    }
+    expect(EXECUTION_NOTES.A).toContain('逐项确认');
+    expect(EXECUTION_NOTES.B).toContain('按计划执行');
+    expect(EXECUTION_NOTES.C).toContain('中途变更需要人工确认');
+    expect(EXECUTION_NOTES.D).toContain('获准范围内');
+    expect(REAUTH_NOTES.A).toContain('每一步');
+    expect(REAUTH_NOTES.B).toContain('你们定好计划');
+    expect(REAUTH_NOTES.C).toContain('调整');
+    expect(REAUTH_NOTES.D).toContain('超出范围');
   });
 
-  it('升级点、公開反馈与协议文案', () => {
-    const up = getUpgradeSummary(DEFAULT_ALLOCATION);
-    expect(up.topLabels).toEqual(['预测可靠性']);
-    expect(up.max).toBe(2);
-    expect(up.allocationList.reduce((s, a) => s + a.points, 0)).toBe(6);
-    expect(getUpgradeSummary(undefined).topLabels).toEqual([]);
+  it('summarizes only the recorded direction and actual grants', () => {
+    expect(describeBranch({ directionId: 'agriculture', idealProtocol: 'B', initialProtocol: 'A', reauthChoice: 'D' }))
+      .toBe('农业与食品 / 本次逐步授权 / 下次范围授权');
+    expect(describeBranch({ idealProtocol: 'A' })).toBe('');
+    expect(describeBranch({ initialProtocol: 'C' })).toBe('本次规划授权');
+  });
+});
 
-    expect(getPublishFeedback('A').statusLabel).toBe('暂缓展示');
-    expect(getPublishFeedback('C').line).toContain('研究依据');
-    expect(getProtocolLabel(null)).toBe('未签署');
-    expect(getProtocolLabel('B')).toBe('分级授权');
+describe('Upgrade feedback', () => {
+  it('uses the matching response for every sole priority and gives neutral feedback without a record', () => {
+    for (const area of UPGRADE_AREAS) {
+      const points = Object.fromEntries(UPGRADE_AREAS.map(a => [a.id, a.id === area.id ? 4 : 0]));
+      expect(getUpgradeFeedbackLine(points)).toBe(area.reply);
+    }
+    expect(getUpgradeFeedbackLine(undefined)).toBe('升级计划已记录。');
+    expect(getUpgradeFeedbackLine(null)).toBe('升级计划已记录。');
+    expect(getUpgradeFeedbackLine({})).toBe('升级计划已记录。');
+    expect(getUpgradeFeedbackLine({ improvement: 4 })).toContain('新证据');
+  });
+
+  it('names all tied priorities exactly once and excludes unselected capabilities', () => {
+    const allocation = { efficiency: 1, reliability: 1, discovery: 1, transparency: 0, improvement: 1 };
+    const first = getUpgradeFeedbackLine(allocation);
+    expect(first).toContain('同样重要');
+    expect(first).not.toContain('信息透明度');
+    for (const name of ['研究效率', '预测可靠性', '科学发现能力', '自我改进能力']) {
+      expect(first.split(name)).toHaveLength(2);
+    }
+    expect(getUpgradeFeedbackLine(allocation)).toBe(first);
   });
 });

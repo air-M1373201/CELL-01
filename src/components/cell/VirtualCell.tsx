@@ -17,6 +17,7 @@ const NUCLEUS = { x: -0.16, y: -0.05 };
 const MITO = { x: 0.4, y: 0.26 };
 const MITO_SMALL = { x: -0.4, y: 0.42 };
 const MEMBRANE_ANCHOR = { x: 0.34, y: -0.76 };
+const VERTICAL_SCALE = 0.94;
 
 interface VirtualCellProps {
   selected?: OrganelleId | null;
@@ -41,7 +42,7 @@ export function VirtualCell({
   propsRef.current = { selected, scanning, alert, interactive, onSelect };
 
   const angleRef = useRef(0.35);
-  const dragRef = useRef({ active: false, lastX: 0, moved: 0, pointerId: -1 });
+  const redrawStatic = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -51,6 +52,9 @@ export function VirtualCell({
 
     let width = 0;
     let height = 0;
+    let displayedAngle = angleRef.current;
+    let scanStartedAt: number | null = null;
+    const drag = { lastX: 0, lastY: 0, moved: 0, pointerId: -1 };
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -72,10 +76,10 @@ export function VirtualCell({
     const hitTest = (px: number, py: number): OrganelleId | null => {
       const { cx, cy, R } = metrics();
       const dx = (px - cx) / R;
-      const dy = (py - cy) / R;
-      const theta = angleRef.current;
-      const cos = Math.cos(-theta);
-      const sin = Math.sin(-theta);
+      // Undo the projection used by toPt, including the last displayed frame's rotation.
+      const dy = (py - cy) / (R * VERTICAL_SCALE);
+      const cos = Math.cos(-displayedAngle);
+      const sin = Math.sin(-displayedAngle);
       const lx = dx * cos - dy * sin;
       const ly = dx * sin + dy * cos;
       const distO = Math.hypot(lx, ly);
@@ -91,7 +95,8 @@ export function VirtualCell({
     const draw = (nowSec: number) => {
       const { selected: sel, scanning: scan, alert: isAlert, interactive: canInteract } = propsRef.current;
       const t = reduced ? 1.1 : nowSec;
-      const theta = reduced ? 0.35 : angleRef.current + t * 0.025;
+      const theta = angleRef.current + (reduced ? 0 : t * 0.025);
+      displayedAngle = theta;
       const { cx, cy, R } = metrics();
       const unit = R;
 
@@ -99,7 +104,7 @@ export function VirtualCell({
         const cos = Math.cos(theta);
         const sin = Math.sin(theta);
         const x = lx * cos - ly * sin;
-        const y = (lx * sin + ly * cos) * 0.94;
+        const y = (lx * sin + ly * cos) * VERTICAL_SCALE;
         return { x: cx + x * unit, y: cy + y * unit };
       };
 
@@ -217,7 +222,7 @@ export function VirtualCell({
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(rot + theta * 0.6);
-        ctx.scale(rx * pulse, ry * pulse);
+        ctx.scale(rx * unit * pulse, ry * unit * pulse);
         ctx.beginPath();
         ctx.ellipse(0, 0, 1, 1, 0, 0, Math.PI * 2);
         const mg = ctx.createLinearGradient(-1, -1, 1, 1);
@@ -324,9 +329,12 @@ export function VirtualCell({
         ctx.stroke();
       }
 
-      // 扫描线
-      if (scan && !reduced) {
-        const phase = (t * 0.42) % 1;
+      // Show one sweep and a shared illustrative trace only after the player starts the simulation.
+      if (scan) scanStartedAt ??= nowSec;
+      else scanStartedAt = null;
+      const elapsed = reduced ? 0.9 : nowSec - (scanStartedAt ?? nowSec);
+      if (scan && elapsed < 0.55) {
+        const phase = elapsed / 0.55;
         const y = cy - unit * 1.05 + phase * unit * 2.1;
         const band = ctx.createLinearGradient(0, y - unit * 0.24, 0, y + 4);
         band.addColorStop(0, 'rgba(0, 217, 255, 0)');
@@ -336,6 +344,25 @@ export function VirtualCell({
         ctx.fillRect(cx - unit * 1.2, y - unit * 0.24, unit * 2.4, unit * 0.24 + 3);
         ctx.fillStyle = 'rgba(210, 252, 255, 0.95)';
         ctx.fillRect(cx - unit * 1.2, y, unit * 2.4, 1.6);
+      }
+      if (scan && elapsed >= 0.3) {
+        const progress = Math.min(1, (elapsed - 0.3) / 0.6);
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= 80 * progress; i++) {
+          const u = i / 80;
+          const x = cx + unit * (u - 0.5) * 1.72;
+          const spike = 0.32 * Math.exp(-Math.pow((u - 0.64) / 0.055, 2));
+          const y = cy + unit * (0.05 * Math.sin(18 * u) + 0.03 * Math.sin(31 * u) - spike);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#D6FAFF';
+        ctx.shadowColor = '#00D9FF';
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
       }
 
       if (isAlert) {
@@ -390,35 +417,36 @@ export function VirtualCell({
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!propsRef.current.interactive || reduced) return;
-      dragRef.current.active = true;
-      dragRef.current.lastX = event.clientX;
-      dragRef.current.moved = 0;
-      dragRef.current.pointerId = event.pointerId;
+      if (!propsRef.current.interactive || drag.pointerId !== -1 || event.button !== 0) return;
+      drag.lastX = event.clientX;
+      drag.lastY = event.clientY;
+      drag.moved = 0;
+      drag.pointerId = event.pointerId;
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = 'grabbing';
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag.active || event.pointerId !== drag.pointerId) return;
+      if (event.pointerId !== drag.pointerId) return;
       const dx = event.clientX - drag.lastX;
+      drag.moved += Math.hypot(dx, event.clientY - drag.lastY);
       drag.lastX = event.clientX;
-      drag.moved += Math.abs(dx);
+      drag.lastY = event.clientY;
       angleRef.current += dx * 0.011;
+      redrawStatic.current?.();
     };
 
     const finishDrag = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag.active || event.pointerId !== drag.pointerId) return;
-      drag.active = false;
+      if (event.pointerId !== drag.pointerId) return;
+      drag.pointerId = -1;
       canvas.style.cursor = propsRef.current.interactive ? 'grab' : 'default';
       try {
         canvas.releasePointerCapture(event.pointerId);
       } catch {
         // ignore
       }
-      if (drag.moved < 6 && event.type === 'pointerup') {
+      const distance = drag.moved + Math.hypot(event.clientX - drag.lastX, event.clientY - drag.lastY);
+      if (distance < 6 && event.type === 'pointerup') {
         const rect = canvas.getBoundingClientRect();
         const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top);
         if (hit) propsRef.current.onSelect?.(hit);
@@ -429,6 +457,7 @@ export function VirtualCell({
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', finishDrag);
     canvas.addEventListener('pointercancel', finishDrag);
+    canvas.addEventListener('lostpointercapture', finishDrag);
     canvas.style.cursor = interactive ? 'grab' : 'default';
 
     const observer = new ResizeObserver(() => {
@@ -443,21 +472,25 @@ export function VirtualCell({
       draw(now / 1000);
       raf = requestAnimationFrame(loop);
     };
-    if (reduced) {
-      draw(1.1);
-    } else {
-      raf = requestAnimationFrame(loop);
-    }
+    if (reduced) redrawStatic.current = () => draw(1.1);
+    else raf = requestAnimationFrame(loop);
 
     return () => {
+      redrawStatic.current = null;
       cancelAnimationFrame(raf);
       observer.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', finishDrag);
       canvas.removeEventListener('pointercancel', finishDrag);
+      canvas.removeEventListener('lostpointercapture', finishDrag);
     };
   }, [reduced, interactive]);
+
+  // Reduced motion skips the animation loop, but selections and direct manipulation still update.
+  useEffect(() => {
+    redrawStatic.current?.();
+  }, [reduced, interactive, selected, scanning, alert]);
 
   return (
     <canvas

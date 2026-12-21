@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useGameStore } from '../game/store';
-import { DIMENSION_META, MAIN_QUESTIONS } from '../data/questions';
+import { DIMENSION_META, MAIN_QUESTIONS, UPGRADE_AREAS } from '../data/questions';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { Icon } from '../components/ui/Icon';
 import { HoloButton, HoloPanel, Modal } from '../components/ui/Holo';
@@ -11,6 +11,8 @@ import { DATA_CHANGE_EVENT, STORAGE_KEYS } from '../services/storageKeys';
 import { clearDemoData, loadDemoData } from '../services/demoData';
 import {
   computeAdminStats,
+  countAnswered,
+  type SurveyVersion,
   filterSessions,
   type AdminFilter,
   type OptionStat,
@@ -29,7 +31,7 @@ import {
 import type { GameSession } from '../game/types';
 
 const FILTERS: { id: AdminFilter; label: string }[] = [
-  { id: 'all', label: '全部数据' },
+  { id: 'all', label: '全部' },
   { id: 'formal', label: '仅正式数据' },
   { id: 'demo', label: '仅演示数据' },
 ];
@@ -81,7 +83,7 @@ function toBarItems(options: OptionStat[]): { id: string; label: string; ratio: 
     id: o.id,
     label: o.label,
     ratio: o.ratio,
-    value: `${o.count} 人 · ${pct(o.ratio, 1)}`,
+    value: `${o.count} 份 · ${pct(o.ratio, 1)}`,
   }));
 }
 
@@ -112,11 +114,9 @@ function StatCard({
 /* ───────────────────────── 单题分布卡片 ───────────────────────── */
 const KIND_LABEL: Record<QuestionStat['kind'], string> = {
   single: '单选',
-  allocation: '6 点分配',
-  'priority-pair': '五选二（信息优先级）',
-  trust: '信任量表',
-  'permissions-reauth': '方案选择 + 微调',
-  multi3: '8 选 3',
+  allocation: '4 点分配',
+  trust: '信心量表',
+  multi: '多选',
   open: '选填开放题',
 };
 
@@ -137,7 +137,7 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
           </span>
         ))}
         <span className="ml-auto text-[11px] text-frost/50">
-          已作答 {stat.answered} / 基数为 {stat.base} 位完成者
+          已作答 {stat.answered} / 已同意 {stat.base} 份
         </span>
       </div>
       <h3 className="mt-1.5 text-[14px] font-semibold text-frost">{stat.title}</h3>
@@ -151,10 +151,10 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
                 id: item.id,
                 label: item.label,
                 ratio: item.share,
-                value: `占比 ${pct(item.share, 1)} · 均分 ${item.average.toFixed(2)} 点 · ${item.count} 人投入`,
+                value: `占比 ${pct(item.share, 1)} · 均分 ${item.average.toFixed(2)} 点 · 最高项 ${item.top} 份`,
               }))}
             />
-            <p className="mt-1.5 text-[10.5px] text-frost/40">右列「占比」为该功能获得点数 / 全部点数；条长按占比归一化显示。</p>
+            <p className="mt-1.5 text-[10.5px] text-frost/40">占比按全部投入点数计算，最高项按会话统计，含并列。</p>
           </>
         ) : null}
 
@@ -163,7 +163,7 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
             <div className="flex flex-wrap gap-2">
               {stat.extras.map((e) => (
                 <span key={e.id} className="chip">
-                  {e.label}：{e.count} 人（{pct(e.ratio, 1)}）
+                  {e.label}：{e.count} 份（{pct(e.ratio, 1)}）
                 </span>
               ))}
             </div>
@@ -193,23 +193,16 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
             {stat.kind === 'trust' && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 <span className="chip">
-                  有效均分 {stat.average === null ? '—' : stat.average.toFixed(2)} / 4
+                  有效均分 {stat.average === null ? '—' : stat.average.toFixed(2)} / 5
                 </span>
                 <span className="chip">有效样本 n={stat.validN}</span>
-              </div>
-            )}
-            {stat.kind === 'priority-pair' && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                <span className="chip">
-                  人均选择 {stat.averageSelected == null ? '—' : stat.averageSelected.toFixed(2)} 项（五选二）
-                </span>
               </div>
             )}
             <Bars items={toBarItems(stat.options)} />
             {stat.extras.length > 0 && (
               <div className="mt-2.5 border-t border-frost/[0.08] pt-2.5">
                 <div className="mb-1.5 text-[10.5px] tracking-wide text-frost/40">
-                  {stat.kind === 'trust' ? '单独列出（不计入均值）' : '补充分布'}
+                  {stat.kind === 'trust' ? '单独列出（不计入均值）' : 'G 单列'}
                 </div>
                 <Bars items={toBarItems(stat.extras)} neutral />
               </div>
@@ -234,14 +227,14 @@ function TrustPanel({
     <HoloPanel strong brackets className="px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="hud-kicker">TRUST TRAJECTORY // 四阶段</div>
-          <h2 className="mt-0.5 text-[15px] font-semibold text-frost">公众信任变化（Q08 → Q11 → Q12 → Q14）</h2>
+          <div className="hud-kicker">TRUST TRAJECTORY // 三轮信心</div>
+          <h2 className="mt-0.5 text-[15px] font-semibold text-frost">未来研究预测信心（Q06-1 → Q06-2 → Q06-3）</h2>
         </div>
-        <span className="chip">T1–T5 计分 0–4 · T6 不计入均值</span>
+        <span className="chip">A–E 计分 1–5 · F 无法判断</span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         {stages.map((stage) => {
-          const width = stage.average === null ? 0 : Math.max(3, (stage.average / 4) * 100);
+          const width = stage.average === null ? 0 : Math.max(3, (stage.average / 5) * 100);
           return (
             <div key={stage.key} className="border border-frost/10 bg-ink/40 px-2.5 py-2">
               <div className="flex items-center justify-between gap-1">
@@ -255,16 +248,16 @@ function TrustPanel({
                 <div className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex" style={{ width: `${width}%` }} />
               </div>
               <div className="mt-1.5 text-[10.5px] leading-snug text-frost/45">
-                有效 n={stage.valid} · 无法判断 {stage.unknown} 人
+                A–E 各档 {stage.counts.join(' / ')} 份
                 <br />
-                作答 {stage.answered} 人
+                作答 {stage.answered} 份 · 有效 {stage.valid} 份 · F 无法判断 {stage.unknown} 份
               </div>
             </div>
           );
         })}
       </div>
       <div className="mt-3 border-t border-frost/10 pt-2.5">
-        <div className="text-[10.5px] tracking-wide text-frost/40">相邻阶段配对变化（仅统计两阶段均给出 0–4 评分的参与者）</div>
+        <div className="text-[10.5px] tracking-wide text-frost/40">配对变化（仅比较同一会话中两次均有效的评分）</div>
         <div className="mt-1.5 grid grid-cols-1 gap-1.5 md:grid-cols-3 xl:grid-cols-3">
           {transitions.map((t) => (
             <div key={`${t.fromLabel}-${t.toLabel}`} className="border border-frost/10 px-2.5 py-2">
@@ -292,11 +285,54 @@ function TrustPanel({
   );
 }
 
+function CrossTab({
+  data, changes = false,
+}: {
+  data: ReturnType<typeof computeAdminStats>['expectationByPermission'];
+  changes?: boolean;
+}): JSX.Element {
+  return (
+    <HoloPanel className="min-w-0 px-3.5 py-3 sm:px-4">
+      <div className="hud-kicker">{changes ? 'Q03-2 → Q07' : 'Q03-1 × Q03-2'}</div>
+      <h2 className="mt-0.5 text-[15px] font-semibold text-frost">
+        {changes ? '初始权限与再次授权' : '理想能力与初始权限'}
+      </h2>
+      <p className="mt-1 text-xs text-frost/60">
+        可比较 {data.comparable} 份
+        {changes && ` · 扩大 ${data.up} · 不变 ${data.same} · 收紧 ${data.down}`}
+      </p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-left text-xs text-frost/80">
+          <thead>
+            <tr>
+              <th scope="col" className="py-2 pr-2 font-medium">{changes ? '初始 ＼ 再次' : '理想 ＼ 初始'}</th>
+              {data.columns.map(o => (
+                <th key={o.id} scope="col" title={o.label} className="px-2 text-center font-medium">{o.id}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((o, i) => (
+              <tr key={o.id} className="border-t border-frost/10">
+                <th scope="row" className="py-2 pr-2 font-normal">{o.id} · {o.title ?? o.label}</th>
+                {data.columns.map((c, j) => <td key={c.id} className="hud-number px-2 text-center">{data.counts[i][j]}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-frost/50">
+        列为{changes ? '再次授权' : '初始权限'}，{data.columns.map(o => `${o.id} · ${o.title ?? o.label}`).join('，')}
+      </p>
+    </HoloPanel>
+  );
+}
+
 /* ───────────────────────── 会话明细表 ───────────────────────── */
 const STATUS_LABEL: Record<GameSession['status'], string> = {
   in_progress: '进行中',
   completed: '已完成',
-  declined: '未参与',
+  declined: '暂不参与',
 };
 
 function SessionsTable({
@@ -327,20 +363,39 @@ function SessionsTable({
         </thead>
         <tbody>
           {sessions.map((s) => {
-            const answered = MAIN_QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length;
+            const answered = countAnswered(s);
             const duration =
-              s.startedAt && s.completedAt ? Date.parse(s.completedAt) - Date.parse(s.startedAt) : 0;
+              s.startedAt ? Date.parse(s.completedAt ?? s.updatedAt) - Date.parse(s.startedAt) : 0;
             const followWilling = s.followUp?.submittedAt ? s.followUp.willing : '';
             return (
               <tr key={s.id} className="border-b border-frost/[0.07] text-frost/80 last:border-b-0">
-                <td className="hud-number whitespace-nowrap py-2 pr-3 text-frost">{s.participantId}</td>
+                <td className="py-2 pr-3 text-frost">
+                  <details>
+                    <summary className="hud-number cursor-pointer whitespace-nowrap">{s.participantId}</summary>
+                    <dl className="mt-1 w-64 space-y-1 whitespace-normal break-words text-xs text-frost/75">
+                      {Object.entries(s.answers).map(([id, a]) => (
+                        <div key={id}>
+                          <dt className="font-medium text-cyanx">{id} {a.optionIds.join(' / ')}</dt>
+                          <dd>
+                            {id === 'Q02' && s.schemaVersion === 2
+                              ? UPGRADE_AREAS.map(area =>
+                                `${area.title} ${(a.answerData.allocation as Record<string, number>)[area.id] ?? 0} 点`
+                              ).join('、')
+                              : a.skipped ? '已跳过' : a.answerText || a.optionLabels.join('、')}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {!Object.keys(s.answers).length && <p>暂无作答</p>}
+                  </details>
+                </td>
                 <td className="whitespace-nowrap py-2 pr-3">
                   <span className={s.isDemo ? 'chip-amber border px-1.5 py-0 text-[10.5px]' : 'chip px-1.5 py-0 text-[10.5px]'}>
                     {s.isDemo ? '演示' : '正式'}
                   </span>
                 </td>
-                <td className="whitespace-nowrap py-2 pr-3">{STATUS_LABEL[s.status]}</td>
-                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/{MAIN_QUESTIONS.length}</td>
+                <td className="whitespace-nowrap py-2 pr-3">{s.status === 'in_progress' && !s.consent ? '待确认' : STATUS_LABEL[s.status]}</td>
+                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/{s.schemaVersion === 2 ? MAIN_QUESTIONS.length : 12}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.startedAt)}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.completedAt)}</td>
                 <td className="hud-number whitespace-nowrap py-2 pr-3 text-frost/60">
@@ -395,7 +450,11 @@ export default function AdminPage(): JSX.Element {
   const [sessions, setSessions] = useState<GameSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<AdminFilter>('all');
+  const [search, setSearch] = useSearchParams();
+  const version: SurveyVersion = search.get('version') === '1' ? 1 : 2;
+  const filter = FILTERS.find(f => f.id === search.get('source'))?.id ?? 'all';
+  const setScope = (source: AdminFilter, chosenVersion: SurveyVersion) =>
+    setSearch({ source, version: String(chosenVersion) }, { replace: true });
   const [busyAction, setBusyAction] = useState<null | 'demo' | 'clearDemo' | 'clearAll'>(null);
   const [confirmAction, setConfirmAction] = useState<null | 'clearDemo' | 'clearAll'>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -423,10 +482,11 @@ export default function AdminPage(): JSX.Element {
     try {
       const list = await surveyService.listSessions();
       setSessions(list);
-      setLoadError(null);
+      setLoadError(surveyService.hasReadFallback?.('sessions')
+        ? '服务器暂不可用，当前仅显示本机数据。请在恢复连接后刷新。' : null);
     } catch (error) {
       console.error('[CELL-01] 读取调研数据失败', error);
-      setLoadError('读取调研数据失败，请稍后重试。');
+      setLoadError('读取调研数据失败，当前统计可能不完整。请点击「刷新」重试。');
     } finally {
       loadingRef.current = false;
       if (!soft) setLoading(false);
@@ -459,7 +519,7 @@ export default function AdminPage(): JSX.Element {
     };
   }, [unlocked, loadSessions]);
 
-  const stats = useMemo(() => computeAdminStats(sessions, filter), [sessions, filter]);
+  const stats = useMemo(() => computeAdminStats(sessions, filter, version), [sessions, filter, version]);
 
   const handleUnlock = (event: FormEvent) => {
     event.preventDefault();
@@ -479,7 +539,7 @@ export default function AdminPage(): JSX.Element {
       setCodeError(null);
       sfx('confirm');
     } else {
-      setCodeError('口令不正确，请确认后重试。');
+      setCodeError('口令不正确，请重新输入');
       sfx('error');
     }
   };
@@ -502,12 +562,17 @@ export default function AdminPage(): JSX.Element {
     try {
       const [allSessions, allResponses] = await Promise.all([
         surveyService.listSessions(),
-        surveyService.listResponses(),
+        kind === 'sessions' || kind === 'participants' ? [] : surveyService.listResponses(),
       ]);
-      const filtered = filterSessions(allSessions, filter);
+      const needsResponses = kind === 'responses' || kind === 'json';
+      const fallback = surveyService.hasReadFallback?.('sessions') ||
+        (needsResponses && surveyService.hasReadFallback?.('responses'));
+      const filtered = filterSessions(allSessions, filter, version);
       const ids = new Set(filtered.map((s) => s.id));
-      const matchedResponses = allResponses.filter((r) => ids.has(r.sessionId));
-      const stamp = exportStamp();
+      const matchedResponses = allResponses
+        .filter(r => ids.has(r.sessionId) && (r.schemaVersion ?? version) === version)
+        .map(r => ({ ...r, schemaVersion: r.schemaVersion ?? version }));
+      const stamp = `v${version}-${fallback ? "partial-" : ""}${exportStamp()}`;
       if (kind === 'responses') {
         downloadCsv(`CELL-01-responses-${filter}-${stamp}.csv`, responsesToCsv(matchedResponses));
         showNotice(`已导出作答明细 CSV：${matchedResponses.length} 条记录（筛选：${FILTERS.find((f) => f.id === filter)?.label}）。`);
@@ -516,16 +581,18 @@ export default function AdminPage(): JSX.Element {
         showNotice(`已导出会话 CSV：${filtered.length} 条会话。`);
       } else if (kind === 'participants') {
         downloadCsv(`CELL-01-participants-${filter}-${stamp}.csv`, participantsToCsv(filtered));
-        showNotice(`已导出参与者汇总宽表 CSV：${filtered.length} 行（每名参与者一行）。`);
+        showNotice(`已导出参与者汇总宽表 CSV：${filtered.length} 行（每份会话一行）。`);
       } else {
         downloadJson(`CELL-01-survey-${filter}-${stamp}.json`, {
           exportedAt: new Date().toISOString(),
           filter,
+          schemaVersion: version,
           sessions: filtered,
           responses: matchedResponses,
         });
         showNotice(`已导出 JSON 备份：${filtered.length} 条会话、${matchedResponses.length} 条作答。`);
       }
+      if (fallback) showNotice('服务器读取不完整，导出文件已标记为 partial。请在恢复连接后重新导出。');
     } catch (error) {
       console.error('[CELL-01] 导出失败', error);
       showNotice('导出失败，请稍后重试。');
@@ -545,13 +612,18 @@ export default function AdminPage(): JSX.Element {
         showNotice('已清除全部演示数据，正式数据不受影响。');
       } else {
         await surveyService.clearAll();
-        await useGameStore.getState().hydrate();
-        showNotice('已清空全部调研数据（会话与作答）。');
+        try {
+          await useGameStore.getState().hydrate();
+          showNotice('已清空全部调研数据（会话与作答）。');
+        } catch (error) {
+          console.error('[CELL-01] 更新游戏进度失败', error);
+          showNotice('已清空全部记录，但更新游戏进度失败，请重新加载页面。');
+        }
       }
       await loadSessions(true);
     } catch (error) {
       console.error('[CELL-01] 数据操作失败', error);
-      showNotice('操作失败，请稍后重试。');
+      showNotice('清除失败，记录已保留，请稍后重试。');
     } finally {
       setBusyAction(null);
     }
@@ -563,11 +635,13 @@ export default function AdminPage(): JSX.Element {
     sfx('confirm');
     try {
       const result = await loadDemoData();
+      setScope('demo', 2);
       await loadSessions(true);
-      showNotice(`已载入演示数据：${result.sessions} 份会话、${result.responses} 条作答（均标记为「演示」，可单独清除）。`);
+      showNotice(`本机已保存 ${result.sessions} 份演示会话、${result.responses} 条作答，可单独清除。`);
     } catch (error) {
       console.error('[CELL-01] 载入演示数据失败', error);
-      showNotice('载入演示数据失败，请稍后重试。');
+      await loadSessions(true);
+      showNotice('演示数据未能全部保存。已保存的部分会保留，请稍后重试。');
     } finally {
       setBusyAction(null);
     }
@@ -575,7 +649,7 @@ export default function AdminPage(): JSX.Element {
 
   const handleViewArchive = (session: GameSession) => {
     sfx('open');
-    navigate(`/archive?sessionId=${encodeURIComponent(session.id)}`);
+    navigate(`/archive?sessionId=${encodeURIComponent(session.id)}&readonly=1`, { state: { fromAdmin: true } });
   };
 
   /* ── 口令门 ── */
@@ -637,9 +711,10 @@ export default function AdminPage(): JSX.Element {
 
   const formalCount = stats.overview.formalSessions;
   const demoCount = stats.overview.demoSessions;
-  // 筛选按钮与清理操作按全部已加载数据计数，不受当前筛选范围影响
-  const totalFormalCount = sessions.filter((s) => !s.isDemo).length;
-  const totalDemoCount = sessions.filter((s) => s.isDemo).length;
+  const versionSessions = filterSessions(sessions, 'all', version);
+  const totalFormalCount = versionSessions.filter((s) => !s.isDemo).length;
+  const totalDemoCount = versionSessions.filter((s) => s.isDemo).length;
+  const allDemoCount = sessions.filter((s) => s.isDemo).length;
   const trustStages = stats.trustStages;
 
   return (
@@ -657,7 +732,7 @@ export default function AdminPage(): JSX.Element {
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <span className="chip hidden sm:inline-flex">
               <Icon name="database" className="h-3 w-3" />
-              {surveyService.kind === 'local' ? '本地存储' : '本地存储 + 服务器同步'}
+                {surveyService.kind === 'local' ? '本机浏览器' : '本机浏览器 + 服务器同步'}
             </span>
             <HoloButton size="sm" variant="ghost" icon="refresh-cw" loading={loading} onClick={() => void loadSessions()}>
               刷新
@@ -689,7 +764,9 @@ export default function AdminPage(): JSX.Element {
               <div className="hud-kicker">OVERVIEW // 数据概览</div>
               <h1 className="mt-0.5 text-lg font-semibold text-frost">
                 调研总览
-                <span className="ml-2 text-xs font-normal text-frost/45">统计口径：当前筛选范围；完成率与题目分布以「已完成」会话为基数</span>
+                <span className="ml-2 text-xs font-normal text-frost/45">
+                  {version === 2 ? '新版 · 8 道主线大题 · 11 个作答项' : '旧版题本 · 单独查看与导出'} · 重玩会新增会话，不能据此统计独立人数。
+                </span>
               </h1>
             </div>
             <span className="text-[11px] text-frost/40">上次刷新：{fmtDateTime(stats.generatedAt)}</span>
@@ -697,27 +774,27 @@ export default function AdminPage(): JSX.Element {
           <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
             <StatCard
               icon="users"
-              label="参与人数（同意知情同意）"
+              label="已同意"
               value={String(stats.overview.participants)}
               sub={`正式 ${formalCount} · 演示 ${demoCount} · 会话共 ${stats.overview.totalSessions} 份`}
             />
             <StatCard
               icon="check-circle"
-              label="完成人数"
+              label="已完成"
               value={String(stats.overview.completed)}
-              sub={`完成率 ${pct(stats.overview.completionRate, 1)}（完成 / 参与）`}
+              sub={`完成率 ${pct(stats.overview.completionRate, 1)}（已完成 / 已同意）`}
             />
             <StatCard
               icon="loader"
-              label="进行中（未完成）"
+              label="进行中"
               value={String(stats.overview.inProgress)}
-              sub="已保存进度，可继续作答"
+              sub={version === 2 ? '已保存进度，可继续作答' : '旧版进度仅供查看'}
             />
             <StatCard
               icon="x-circle"
-              label="暂未参与 / 退出"
+              label="暂不参与"
               value={String(stats.overview.declined)}
-              sub={`另：未作答的空会话 ${Math.max(0, stats.overview.totalSessions - stats.overview.participants - stats.overview.declined)} 份`}
+              sub={`另：待确认会话 ${Math.max(0, stats.overview.totalSessions - stats.overview.participants - stats.overview.declined)} 份`}
             />
             <StatCard
               icon="clock"
@@ -729,13 +806,30 @@ export default function AdminPage(): JSX.Element {
               icon="database"
               label="累计作答记录"
               value={String(stats.overview.totalAnswered)}
-              sub="当前筛选范围内的题目作答条数"
+              sub="当前筛选范围内的主线作答条数"
             />
           </div>
         </section>
 
         {/* 筛选与数据操作 */}
         <HoloPanel className="mt-3 px-3.5 py-3 sm:px-4">
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] text-frost/50">题本版本</span>
+            {([2, 1] as const).map(v => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={version === v}
+                data-selected={version === v}
+                onClick={() => { setScope(filter, v); sfx('select'); }}
+                className="option-card px-2.5 py-1.5"
+              >
+                <span className={`text-[12px] font-medium ${version === v ? 'text-cyanx' : 'text-frost/80'}`}>
+                  {v === 2 ? '新版题本' : '旧版题本'}（{filterSessions(sessions, 'all', v).length}）
+                </span>
+              </button>
+            ))}
+          </div>
           <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 flex items-center gap-1 text-[11px] text-frost/50">
@@ -752,7 +846,7 @@ export default function AdminPage(): JSX.Element {
                     aria-pressed={active}
                     data-selected={active}
                     onClick={() => {
-                      setFilter(f.id);
+                      setScope(f.id, version);
                       sfx('select');
                     }}
                     className="option-card px-2.5 py-1.5"
@@ -772,7 +866,7 @@ export default function AdminPage(): JSX.Element {
                 loading={exporting === 'responses'}
                 onClick={() => void handleExport('responses')}
               >
-                导出作答明细 CSV
+                作答明细 CSV
               </HoloButton>
               <HoloButton
                 size="sm"
@@ -781,7 +875,7 @@ export default function AdminPage(): JSX.Element {
                 loading={exporting === 'sessions'}
                 onClick={() => void handleExport('sessions')}
               >
-                导出会话 CSV
+                会话 CSV
               </HoloButton>
               <HoloButton
                 size="sm"
@@ -790,7 +884,7 @@ export default function AdminPage(): JSX.Element {
                 loading={exporting === 'participants'}
                 onClick={() => void handleExport('participants')}
               >
-                导出参与者汇总 CSV
+                参与者汇总 CSV
               </HoloButton>
               <HoloButton
                 size="sm"
@@ -799,7 +893,7 @@ export default function AdminPage(): JSX.Element {
                 loading={exporting === 'json'}
                 onClick={() => void handleExport('json')}
               >
-                导出 JSON 备份
+                 JSON 备份
               </HoloButton>
               <HoloButton
                 size="sm"
@@ -816,7 +910,7 @@ export default function AdminPage(): JSX.Element {
                 variant="ghost"
                 icon="trash"
                 loading={busyAction === 'clearDemo'}
-                disabled={busyAction !== null || totalDemoCount === 0}
+                disabled={busyAction !== null || allDemoCount === 0}
                 onClick={() => setConfirmAction('clearDemo')}
               >
                 清除演示数据
@@ -834,7 +928,7 @@ export default function AdminPage(): JSX.Element {
             </div>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-            导出内容遵循当前「数据范围」筛选；演示数据仅用于面试演示与界面预览，分析正式结果时请筛选「仅正式数据」。所有导出均在本机浏览器内生成。
+            统计和导出仅包含当前题本和所选数据范围。清除操作跨题本执行。请用「仅正式数据」查看调研结果。
           </p>
         </HoloPanel>
 
@@ -842,76 +936,85 @@ export default function AdminPage(): JSX.Element {
           <HoloPanel className="mt-3 px-4 py-10 text-center">
             <div className="hud-kicker">LOADING // 正在读取调研数据</div>
           </HoloPanel>
+        ) : loadError && !sessions.length ? null : !stats.sessions.length ? (
+          <HoloPanel className="mt-3 px-4 py-6">
+            <p className="text-sm text-frost/65">当前范围内暂无数据</p>
+          </HoloPanel>
         ) : (
           <>
-            {/* 信任变化 */}
-            <section className="mt-3">
-              <TrustPanel stages={trustStages} transitions={stats.trustTransitions} />
-            </section>
+            {version === 2 && (
+              <>
+                {/* 信心与授权 */}
+                <section className="mt-3">
+                  <TrustPanel stages={trustStages} transitions={stats.trustTransitions} />
+                </section>
+                <section className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  <CrossTab data={stats.expectationByPermission} />
+                  <CrossTab data={stats.permissionChanges} changes />
+                </section>
 
-            {/* 维度统计 */}
-            <section className="mt-3">
-              <div className="hud-kicker">DIMENSIONS // 三大数据维度</div>
-              <div className="mt-2 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
-                {stats.dimensions.map((dim) => (
-                  <HoloPanel key={dim.id} className="px-4 py-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[15px] font-semibold text-frost">{dim.label}</h3>
-                      <span className="hud-number text-[11px] text-frost/45">
-                        主问题作答 {dim.answeredResponses}/{dim.totalResponses} 人次
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-frost/45">{dim.description}</p>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {dim.primaryQuestionIds.map((id) => (
-                        <span key={id} className="hud-number border border-cyanx/35 bg-cyanx/[0.06] px-1.5 py-0 text-[10px] text-cyanx/90">
-                          {id}
-                        </span>
-                      ))}
-                      {dim.relatedQuestionIds
-                        .filter((id) => !dim.primaryQuestionIds.includes(id))
-                        .map((id) => (
-                          <span key={id} className="hud-number border border-frost/15 px-1.5 py-0 text-[10px] text-frost/45">
-                            {id}
+                {/* 维度统计 */}
+                <section className="mt-3">
+                  <div className="hud-kicker">DIMENSIONS // 三大数据维度</div>
+                  <div className="mt-2 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+                    {stats.dimensions.map((dim) => (
+                      <HoloPanel key={dim.id} className="px-4 py-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-[15px] font-semibold text-frost">{dim.label}</h3>
+                          <span className="hud-number text-[11px] text-frost/45">
+                            主问题作答 {dim.answeredResponses}/{dim.totalResponses} 份
                           </span>
-                        ))}
-                    </div>
-                    {dim.trustAverage !== null && (
-                      <div className="chip mt-2">信任四阶段均值 {dim.trustAverage.toFixed(2)} / 4</div>
-                    )}
-                    <ul className="mt-2.5 space-y-1.5 border-t border-frost/10 pt-2.5">
-                      {dim.highlights.map((h) => (
-                        <li key={h.questionId} className="text-[12px] leading-relaxed">
-                          <span className="text-frost/50">{h.title}：</span>
-                          <span className="text-frost/85">{h.value}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </HoloPanel>
-                ))}
-              </div>
-              <p className="mt-1.5 text-[10.5px] leading-relaxed text-frost/40">
-                维度归属依据正式调研题目定义：每题有一个主维度，部分题目同时计入关联维度（如 Q04、Q05、Q16 同时关联「公众信任」，Q06、Q15 同时关联「公众顾虑」）。带色标签为主维度题目，灰色标签为关联维度题目；Q17 为档案页选填留言，不计入维度统计。
-              </p>
-            </section>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-frost/45">{dim.description}</p>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {dim.primaryQuestionIds.map((id) => (
+                            <span key={id} className="hud-number border border-cyanx/35 bg-cyanx/[0.06] px-1.5 py-0 text-[10px] text-cyanx/90">
+                              {id}
+                            </span>
+                          ))}
+                          {dim.relatedQuestionIds
+                            .filter((id) => !dim.primaryQuestionIds.includes(id))
+                            .map((id) => (
+                              <span key={id} className="hud-number border border-frost/15 px-1.5 py-0 text-[10px] text-frost/45">
+                                {id}
+                              </span>
+                            ))}
+                        </div>
+                        <ul className="mt-2.5 space-y-1.5 border-t border-frost/10 pt-2.5">
+                          {dim.highlights.map((h) => (
+                            <li key={h.questionId} className="text-[12px] leading-relaxed">
+                              <span className="text-frost/50">{h.title}：</span>
+                              <span className="text-frost/85">{h.value}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </HoloPanel>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-frost/40">
+                    主维度按题目归类。Q03-1 与 Q03-2 通过上方交叉表联合查看，Q09 为独立选填留言。
+                  </p>
+                </section>
 
-            {/* 各题分布 */}
-            <section className="mt-4">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <div className="hud-kicker">QUESTION DISTRIBUTIONS // {MAIN_QUESTIONS.length} 题 + 1 选填</div>
-                  <h2 className="mt-0.5 text-base font-semibold text-frost">各题作答分布</h2>
-                </div>
-                <span className="text-[11px] text-frost/40">
-                  题目文字与选项均来自正式调研题目原文；比例以已作答该题的人数为分母（Q02 另行说明）。
-                </span>
-              </div>
-              <div className="mt-2.5 grid grid-cols-1 gap-2.5 xl:grid-cols-2">
-                {stats.questions.map((stat) => (
-                  <QuestionCard key={stat.questionId} stat={stat} />
-                ))}
-              </div>
-            </section>
+                {/* 各题分布 */}
+                <section className="mt-4">
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <div className="hud-kicker">QUESTION DISTRIBUTIONS // 8 道主线大题 · 11 个作答项 · 1 道选填</div>
+                      <h2 className="mt-0.5 text-base font-semibold text-frost">各题作答分布</h2>
+                    </div>
+                    <span className="text-[11px] text-frost/40">
+                      各题以作答该题的会话数为分母，含进行中会话。多选比例合计可超过 100%。Q02 按点数统计。
+                    </span>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 xl:grid-cols-2">
+                    {stats.questions.map((stat) => (
+                      <QuestionCard key={stat.questionId} stat={stat} />
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
 
             {/* 后续访谈与反馈 */}
             <section className="mt-4">
@@ -922,14 +1025,15 @@ export default function AdminPage(): JSX.Element {
                     <h2 className="mt-0.5 text-base font-semibold text-frost">访谈意愿与开放式反馈</h2>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <span className="chip">已提交 {stats.followUp.submitted} 份</span>
+                    <span className="chip">访谈意愿 {stats.followUp.willingSubmitted} 份</span>
+                    <span className="chip">体验反馈 {stats.followUp.feedbackSubmitted} 份</span>
                     <span className="chip">愿意访谈 {stats.followUp.willingYes}</span>
                     <span className="chip">暂不确定 {stats.followUp.willingUnsure}</span>
                     <span className="chip">暂不愿意 {stats.followUp.willingNo}</span>
                   </div>
                 </div>
                 {stats.followUp.feedbacks.length === 0 ? (
-                  <p className="mt-3 text-xs text-frost/45">暂无后续访谈反馈（参与者在结局档案页选填提交）。</p>
+                  <p className="mt-3 text-xs text-frost/45">暂无访谈意愿或体验反馈。</p>
                 ) : (
                   <div className="scroll-thin mt-3 grid max-h-[360px] grid-cols-1 gap-2 overflow-y-auto pr-1 lg:grid-cols-2">
                     {stats.followUp.feedbacks.map((f, i) => (
@@ -959,7 +1063,7 @@ export default function AdminPage(): JSX.Element {
                     <div className="hud-kicker">SESSIONS // 匿名会话明细</div>
                     <h2 className="mt-0.5 text-base font-semibold text-frost">会话记录（{stats.sessions.length}）</h2>
                   </div>
-                  <span className="text-[11px] text-frost/40">仅包含随机匿名编号，不收集任何个人身份信息</span>
+                  <span className="text-[11px] text-frost/40">点击匿名任务编号可查看答案。已完成档案仅供查阅。</span>
                 </div>
                 <div className="mt-3">
                   <SessionsTable sessions={stats.sessions} onViewArchive={handleViewArchive} />
@@ -1008,13 +1112,13 @@ export default function AdminPage(): JSX.Element {
         {confirmAction === 'clearAll' ? (
           <div className="space-y-2 text-[13px] leading-relaxed text-frost/75">
             <p>
-              将删除当前存储中的全部会话与作答记录（含正式数据与演示数据），且无法恢复。正在进行的体验进度也会被清除。
+              包括正式、演示和未完成记录，不受筛选限制，无法恢复。
             </p>
-            <p className="text-amberx/85">建议先点击「导出 JSON 备份」保存数据。此操作不会删除已下载到本机的导出文件。</p>
+            <p className="text-amberx/85">建议先分别导出各题本的 JSON 备份，已下载的文件会保留。</p>
           </div>
         ) : (
           <p className="text-[13px] leading-relaxed text-frost/75">
-            将删除所有标记为「演示」的会话与作答记录（当前 {totalDemoCount} 份演示会话），正式参与者数据不受影响。
+            仅清除演示记录，正式记录会保留。两个题本共 {allDemoCount} 份演示会话。
           </p>
         )}
       </Modal>

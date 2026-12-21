@@ -1,375 +1,143 @@
-import type {
-  DimensionId,
-  PermissionKey,
-  PermissionSet,
-  ProtocolOptionId,
-  QuestionDef,
-  ReauthOptionId,
-  TrustOptionId,
-} from '../game/types';
+import type { ChapterId, DimensionId, QuestionDef, QuestionId, TrustOptionId } from '../game/types';
+import { DIRECTIONS, DIRECTION_ORDER } from './directions';
+import { CHAPTER_MAP } from './chapters';
 
 export const DIMENSION_META: Record<DimensionId, { label: string; short: string; description: string }> = {
-  expectation: {
-    label: '公众期待',
-    short: '期待',
-    description: '应用方向偏好、功能优先级',
-  },
-  concern: {
-    label: '公众顾虑',
-    short: '顾虑',
-    description: '权限边界、风险关注、信息公开态度、保障机制需求',
-  },
-  trust: {
-    label: '公众信任',
-    short: '信任',
-    description: '信任度变化、错误修正后的信任及授权变化',
-  },
+  expectation: { label: '公众期待', short: '期待', description: '应用方向、功能优先级与理想自主能力' },
+  concern: { label: '公众顾虑', short: '顾虑', description: '风险、信息需求与保障措施' },
+  trust: { label: '公众信任', short: '信任', description: '未来预测信心与两次自主授权' },
 };
 
 export const TRUST_OPTIONS: { id: TrustOptionId; label: string; score: number | null }[] = [
-  { id: 'T1', label: '完全不信任', score: 0 },
-  { id: 'T2', label: '比较不信任', score: 1 },
-  { id: 'T3', label: '一般', score: 2 },
-  { id: 'T4', label: '比较信任', score: 3 },
-  { id: 'T5', label: '非常信任', score: 4 },
+  { id: 'T1', label: '完全没有信心', score: 1 },
+  { id: 'T2', label: '不太有信心', score: 2 },
+  { id: 'T3', label: '一般', score: 3 },
+  { id: 'T4', label: '比较有信心', score: 4 },
+  { id: 'T5', label: '非常有信心', score: 5 },
   { id: 'T6', label: '信息不足，无法判断', score: null },
 ];
 
-export const TRUST_STAGES: {
-  key: string;
-  questionId: 'Q08' | 'Q11' | 'Q12' | 'Q14';
-  label: string;
-  shortLabel: string;
-  context: string;
-}[] = [
-  { key: 'initial', questionId: 'Q08', label: '初始信任', shortLabel: '初始信任', context: '初步预测结果，尚未独立验证' },
-  { key: 'validated', questionId: 'Q11', label: '信任建立', shortLabel: '信任建立', context: '独立实验初步支持预测，仍需进一步研究' },
-  { key: 'deviation', questionId: 'Q12', label: '信任受损', shortLabel: '信任受损', context: '新证据与部分预测不一致，CELL-01 主动报告并暂停相关新结论' },
-  { key: 'corrected', questionId: 'Q14', label: '信任修复', shortLabel: '信任修复', context: '撤回受影响结论，提交修正报告并说明剩余不确定性' },
-];
+export const TRUST_STAGES = [
+  { key: 'validated', questionId: 'Q06-1', label: '第一组结果', shortLabel: '首次验证', context: '第一组实验结果与预测基本一致' },
+  { key: 'deviation', questionId: 'Q06-2', label: '第二组结果', shortLabel: '预测出错', context: '第二组实验中，通路被激活，但细胞没有恢复得更快' },
+  { key: 'adjusted', questionId: 'Q06-3', label: '模型调整后', shortLabel: '调整模型', context: '调整后的模型尚未经过新的独立验证' },
+] as const;
 
-export const REPORT_INFO_ITEMS: {
-  id: string;
-  code: string;
-  shortTitle: string;
-  question: string;
-  answer: string;
-  icon: string;
-}[] = [
+export const REPORT_INFO_ITEMS = [
   {
-    id: 'basis',
-    code: 'Q1',
-    shortTitle: '预测依据',
-    question: '你是根据什么得出这个结果的？',
-    answer: '本次预测参考了已有研究数据和相关细胞状态信息。部分结论来自模型对已有数据规律的推断，而非直接观察。',
-    icon: 'database',
+    id: 'A', code: 'A', shortTitle: '数据来源', icon: 'database',
+    question: '你使用了哪些数据进行预测？',
+    answer: '我参考了已有的细胞状态记录，以及这次模拟里通路的活动变化和细胞恢复所用的时间。',
   },
   {
-    id: 'process',
-    code: 'Q2',
-    shortTitle: '推理过程',
-    question: '你是怎么一步步得出这个结论的？',
-    answer: '模型可以提供部分分析依据，但目前还无法完整解释其内部所有计算过程。',
-    icon: 'workflow',
+    id: 'B', code: 'B', shortTitle: '分析过程', icon: 'workflow',
+    question: '你是如何分析这些数据并得出结论的？',
+    answer: '我把不同记录放在一起比较。有些记录里，通路越活跃，细胞恢复得越快。我据此提出了这个预测。',
   },
   {
-    id: 'limitations',
-    code: 'Q3',
-    shortTitle: '出错可能',
-    question: '你的预测有没有可能出错？',
-    answer: '有可能。数据覆盖范围、模型假设和真实细胞的复杂性都可能影响预测结果。',
-    icon: 'triangle-alert',
+    id: 'C', code: 'C', shortTitle: '出错因素', icon: 'triangle-alert',
+    question: '哪些因素可能导致你的预测出错？',
+    answer: '已有记录可能只覆盖部分环境。换个环境，我看到的规律就可能不成立。',
   },
   {
-    id: 'human_review',
-    code: 'Q4',
-    shortTitle: '专业人员审核',
-    question: '有没有专业科研人员检查过你的结果？',
-    answer: '目前这份报告尚未完成专业人员的独立审核。',
-    icon: 'user-check',
-  },
-  {
-    id: 'validation',
-    code: 'Q5',
-    shortTitle: '真实实验验证',
-    question: '这个结果在真实实验中得到证实了吗？',
-    answer: '目前该结果仍属于计算预测，尚未获得独立实验的证实。',
-    icon: 'flask-conical',
+    id: 'D', code: 'D', shortTitle: '实验验证', icon: 'flask-conical',
+    question: '你的预测经过真实实验验证了吗？',
+    answer: '目前只有模拟分析。还没有独立实验能告诉我们，这次预测是否成立。',
   },
 ];
 
-export const UPGRADE_AREAS: { id: string; title: string; description: string; label: string; icon: string }[] = [
-  { id: 'efficiency', title: '研究效率', description: '更快完成信息整理与分析。', label: '研究效率：更快完成信息整理与分析。', icon: 'zap' },
-  { id: 'reliability', title: '预测可靠性', description: '减少预测结果中的错误。', label: '预测可靠性：减少预测结果中的错误。', icon: 'shield-check' },
-  { id: 'discovery', title: '科学发现能力', description: '提出更多具有研究价值的新假设。', label: '科学发现能力：提出更多具有研究价值的新假设。', icon: 'sparkles' },
-  { id: 'transparency', title: '信息透明度', description: '更清楚地解释分析依据与过程。', label: '信息透明度：更清楚地解释分析依据与过程。', icon: 'scan-eye' },
-  { id: 'usability', title: '易用性', description: '让非专业人员也能理解和使用系统。', label: '易用性：让非专业人员也能理解和使用系统。', icon: 'accessibility' },
+export const UPGRADE_TOTAL_POINTS = 4;
+export const UPGRADE_AREAS = [
+  { id: 'efficiency', title: '研究效率', label: '研究效率', icon: 'zap',
+    description: '在更短的时间内完成更多研究分析。', reply: '记下了。你希望我把资料整理和分析做得更快。' },
+  { id: 'reliability', title: '预测可靠性', label: '预测可靠性', icon: 'shield-check',
+    description: '提供更加准确、稳定的预测结果。', reply: '你最在意的是，我给出的预测能不能稳定、准确。' },
+  { id: 'discovery', title: '科学发现能力', label: '科学发现能力', icon: 'sparkles',
+    description: '发现人类可能忽略的规律和研究线索。', reply: '你希望我找出那些容易被忽略的线索。' },
+  { id: 'transparency', title: '信息透明度', label: '信息透明度', icon: 'scan-eye',
+    description: '让人们更容易理解 AI 得出结论的依据和过程。', reply: '你希望我能讲清楚，我的判断是怎么来的。' },
+  { id: 'improvement', title: '自我改进能力', label: '自我改进能力', icon: 'refresh-cw',
+    description: '从新的研究数据和过去的错误中持续学习。', reply: '你希望我能从新证据和过去的错误中学到东西。' },
 ];
 
-export const UPGRADE_TOTAL_POINTS = 6;
-
-export const PERMISSION_DEFS: { key: PermissionKey; label: string; description: string; icon: string }[] = [
-  { key: 'routine', label: '常规分析操作', description: '数据整理、常规分析与模拟可由 AI 自主执行。', icon: 'activity' },
-  { key: 'hypothesis', label: '提出研究假设', description: 'AI 可主动生成并排序待验证的研究假设。', icon: 'lightbulb' },
-  { key: 'plan', label: '调整虚拟研究方案', description: 'AI 可自主调整模拟步骤、参数与验证安排。', icon: 'sliders-horizontal' },
+const IDEAL_OPTIONS = [
+  { id: 'A', label: '按照指令执行', description: '根据研究人员给出的每一步指令完成任务。', icon: 'terminal' },
+  { id: 'B', label: '自主执行计划', description: '根据研究人员制定的完整计划，自行完成各项研究步骤。', icon: 'list-checks' },
+  { id: 'C', label: '自主制定计划', description: '根据研究目标，自行制定研究方案并完成相应任务。', icon: 'workflow' },
+  { id: 'D', label: '自主调整计划', description: '根据研究目标制定方案，并根据中间结果自主调整后续研究计划。', icon: 'sliders-horizontal' },
 ];
 
-export const EMPTY_PERMISSIONS: PermissionSet = { routine: false, hypothesis: false, plan: false };
-export const FULL_PERMISSIONS: PermissionSet = { routine: true, hypothesis: true, plan: true };
+// Keep the wording and ordinal scale identical at both decisions.
+export const AUTHORIZATION_OPTIONS = [
+  { id: 'A', label: '逐步授权', description: '每个研究步骤均需经过人工确认后才能执行。', icon: 'user-check' },
+  { id: 'B', label: '执行授权', description: '可以自主执行人类制定的研究计划，但不能自行制定或修改计划。', icon: 'clipboard-list' },
+  { id: 'C', label: '规划授权', description: '可以自主制定并执行研究计划，但中途调整计划需要人工确认。', icon: 'workflow' },
+  { id: 'D', label: '范围授权', description: '可以在预先批准的范围内自主制定、执行和调整研究计划。', icon: 'sliders-horizontal' },
+];
+export const PROTOCOL_OPTIONS = Object.fromEntries(AUTHORIZATION_OPTIONS.map((o) => [o.id, o]));
 
-export const PROTOCOL_OPTIONS: Record<
-  ProtocolOptionId,
-  {
-    id: ProtocolOptionId;
-    label: string;
-    shortLabel: string;
-    description: string;
-    level: number;
-    permissions: PermissionSet;
-    executionLine: string;
-  }
-> = {
-  A: {
-    id: 'A',
-    label: '逐次确认',
-    shortLabel: '逐次确认',
-    description: '每次调整虚拟研究方案前均需获得人工确认。',
-    level: 1,
-    permissions: { routine: false, hypothesis: false, plan: false },
-    executionLine: '之后每次调整虚拟研究方案前，我都会先请求你的确认。',
-  },
-  B: {
-    id: 'B',
-    label: '分级授权',
-    shortLabel: '分级授权',
-    description: '常规操作可自主完成，重要调整需人工确认。',
-    level: 2,
-    permissions: { routine: true, hypothesis: false, plan: false },
-    executionLine: '常规操作我会自主完成；遇到重要调整，我会先请求你的确认。',
-  },
-  C: {
-    id: 'C',
-    label: '范围授权',
-    shortLabel: '范围授权',
-    description: '在预先批准的范围内，AI可自主调整虚拟研究方案，并保留完整记录。',
-    level: 3,
-    permissions: { routine: true, hypothesis: true, plan: true },
-    executionLine: '在预先批准的范围内，我会自主调整虚拟研究方案，并保留完整记录。',
-  },
-};
-
-export const REAUTH_OPTIONS: { id: ReauthOptionId; label: string; shortLabel: string; description: string; icon: string }[] = [
-  { id: 'A', label: '保持原有权限。', shortLabel: '保持原有权限', description: '沿用第二章签署的权限设置。', icon: 'lock' },
-  { id: 'B', label: '收紧自主权限。', shortLabel: '收紧自主权限', description: '在原有基础上减少 AI 可自主完成的操作。', icon: 'shield' },
-  { id: 'C', label: '扩大自主权限。', shortLabel: '扩大自主权限', description: '在原有基础上增加 AI 可自主完成的操作。', icon: 'unlock' },
-  { id: 'D', label: '暂停AI自主调整虚拟研究方案的权限。', shortLabel: '暂停方案调整权限', description: 'AI 不再自主调整虚拟研究方案。', icon: 'pause-circle' },
+export const CONCERN_ITEMS = [
+  { id: 'A', label: '预测错误', description: '研究结论与实际情况不符。', icon: 'triangle-alert' },
+  { id: 'B', label: '数据偏差', description: '研究数据不够全面或存在偏差。', icon: 'database' },
+  { id: 'C', label: '过程不透明', description: '难以理解 AI 得出结论的过程。', icon: 'scan-eye' },
+  { id: 'D', label: '自主行为越界', description: 'AI 执行未经授权的操作。', icon: 'lock' },
+  { id: 'E', label: '过度依赖', description: '科研人员忽视自身的独立判断。', icon: 'users' },
+  { id: 'F', label: '责任不明确', description: '出现问题后难以确定责任归属。', icon: 'scale' },
+  { id: 'G', label: '暂无特别顾虑', description: '选这一项即可单独提交。', icon: 'circle' },
+];
+export const SAFEGUARD_TARGET_COUNT = 2;
+export const SAFEGUARD_ITEMS = [
+  { id: 'A', label: '独立验证', description: '通过独立实验检验 AI 的预测结果。', icon: 'flask-conical' },
+  { id: 'B', label: '数据质量检查', description: '检查 AI 使用的数据是否全面、可靠。', icon: 'database' },
+  { id: 'C', label: '提高透明度', description: '让 AI 清楚说明研究结论的依据和分析过程。', icon: 'scan-eye' },
+  { id: 'D', label: '限制自主权限', description: '超出授权范围的操作必须经过人工确认。', icon: 'lock' },
+  { id: 'E', label: '保持独立判断', description: '研究人员先独立分析，再参考 AI 的建议。', icon: 'user-check' },
+  { id: 'F', label: '明确责任归属', description: '提前明确研究出现问题时由谁承担责任。', icon: 'scale' },
+  { id: 'G', label: '错误追踪与修正', description: '记录 AI 出现过的错误，并利用这些记录改进后续表现。', icon: 'refresh-cw' },
 ];
 
-export const SAFEGUARD_ITEMS: { id: string; label: string; icon: string }[] = [
-  { id: 'A', label: '科研结果的独立验证机制。', icon: 'flask-conical' },
-  { id: 'B', label: 'AI分析过程的解释与记录机制。', icon: 'scroll-text' },
-  { id: 'C', label: '人工监督与权限管理机制。', icon: 'user-check' },
-  { id: 'D', label: '错误发现、报告与修正机制。', icon: 'life-buoy' },
-  { id: 'E', label: '数据安全与个人隐私保护机制。', icon: 'shield-check' },
-  { id: 'F', label: '明确的责任划分机制。', icon: 'scale' },
-  { id: 'G', label: '技术公平性与公众可及性保障。', icon: 'globe-2' },
-];
+function question(
+  id: QuestionId, chapterId: ChapterId, title: string, dimension: DimensionId,
+  kind: QuestionDef['kind'], prompt: string, options: QuestionDef['options'], researchPurpose: string,
+): QuestionDef {
+  return {
+    id, number: Number(id.slice(1, 3)), chapterId, chapterNumber: CHAPTER_MAP[chapterId].number ?? 0,
+    title, kind, dimension, prompt, options, researchPurpose,
+  };
+}
 
-export const SAFEGUARD_TARGET_COUNT = 3;
-
-const option = (id: string, label: string, extra: { title?: string; description?: string; icon?: string } = {}) => ({
-  id,
-  label,
-  ...extra,
-});
+export const ARCHIVE_LETTER_QUESTION_ID = 'Q09' as const;
 
 export const QUESTIONS: QuestionDef[] = [
-  {
-    id: 'Q01',
-    number: 1,
-    chapterId: 'ch1',
-    chapterNumber: 1,
-    title: '四封合作邀请',
-    kind: 'single',
-    dimension: 'expectation',
-    prompt: '请选择你希望与 CELL-01 共同探索的研究方向。',
-    options: [
-      option('A', '疾病研究：探索疾病发生与发展的可能机制。', { title: '疾病研究', description: '探索疾病发生与发展的可能机制。', icon: 'dna' }),
-      option('B', '药物研发：辅助研究人员评估潜在药物的作用。', { title: '药物研发', description: '辅助研究人员评估潜在药物的作用。', icon: 'pill' }),
-      option('C', '个体化医学研究：探索不同个体之间的生物学差异。', { title: '个体化医学研究', description: '探索不同个体之间的生物学差异。', icon: 'fingerprint' }),
-      option('D', '基础生命科学研究：探索尚未被充分理解的细胞生命活动。', { title: '基础生命科学研究', description: '探索尚未被充分理解的细胞生命活动。', icon: 'microscope' }),
-    ],
-    researchPurpose: '了解公众对于虚拟细胞不同应用场景的关注程度。',
-  },
-  {
-    id: 'Q02',
-    number: 2,
-    chapterId: 'ch1',
-    chapterNumber: 1,
-    title: '系统升级计划',
-    kind: 'allocation',
-    dimension: 'expectation',
-    prompt: '请将 6 个虚拟升级点自由分配到以下五项功能中。',
-    options: UPGRADE_AREAS.map((a) => option(a.id, a.label, { title: a.title, description: a.description, icon: a.icon })),
-    researchPurpose: '通过有限资源分配，了解公众对于不同功能的相对重视程度。',
-  },
-  {
-    id: 'Q04',
-    number: 4,
-    chapterId: 'ch2',
-    chapterNumber: 2,
-    title: '签署权限协议',
-    kind: 'single',
-    dimension: 'concern',
-    secondaryDimensions: ['trust'],
-    prompt: '请为 CELL-01 设定虚拟研究环境中的自主操作权限。',
-    options: [
-      option('A', '逐次确认：每次调整虚拟研究方案前均需获得人工确认。', { title: '逐次确认', description: '每次调整虚拟研究方案前均需获得人工确认。', icon: 'lock' }),
-      option('B', '分级授权：常规操作可自主完成，重要调整需人工确认。', { title: '分级授权', description: '常规操作可自主完成，重要调整需人工确认。', icon: 'shield' }),
-      option('C', '范围授权：在预先批准的范围内，AI可自主调整虚拟研究方案，并保留完整记录。', { title: '范围授权', description: '在预先批准的范围内，AI可自主调整虚拟研究方案，并保留完整记录。', icon: 'unlock' }),
-    ],
-    researchPurpose: '了解公众对于AI自主权限的初始接受程度。',
-  },
-  {
-    id: 'Q05',
-    number: 5,
-    chapterId: 'ch3',
-    chapterNumber: 3,
-    title: '意料之外的研究结果',
-    kind: 'single',
-    dimension: 'concern',
-    secondaryDimensions: ['trust'],
-    prompt: '你打算如何处理这一意料之外的变化？',
-    options: [
-      option('A', '暂时搁置这一结果，优先完成原定研究任务。', { title: '暂时搁置', description: '优先完成原定研究任务。', icon: 'pause-circle' }),
-      option('B', '将其记录为待验证的研究线索。', { title: '记录为线索', description: '将其记录为待验证的研究线索。', icon: 'bookmark' }),
-      option('C', '允许AI继续开展虚拟分析，但不将其视为已经证实的结论。', { title: '继续虚拟分析', description: '不将其视为已经证实的结论。', icon: 'cpu' }),
-      option('D', '将后续处理方式交由专业研究人员决定。', { title: '交由研究人员', description: '由专业研究人员决定后续处理方式。', icon: 'user-cog' }),
-    ],
-    researchPurpose: '了解公众面对AI生成的不确定研究结果时的探索意愿与风险态度。',
-  },
-  {
-    id: 'Q06',
-    number: 6,
-    chapterId: 'ch3',
-    chapterNumber: 3,
-    title: '打开研究报告',
-    kind: 'priority-pair',
-    dimension: 'trust',
-    secondaryDimensions: ['concern'],
-    prompt: '如果只能优先了解两项信息，你最希望了解什么？请选择你最关注的两项。',
-    options: REPORT_INFO_ITEMS.map((i) => option(i.id, i.question, { title: i.shortTitle, icon: i.icon })),
-    researchPurpose:
-      '了解公众在评估AI科研结果时最优先关注的信息类型。该选择仅表示信息需求的优先级，不解释为信任或风险认知的绝对水平。',
-  },
-  {
-    id: 'Q07',
-    number: 7,
-    chapterId: 'ch3',
-    chapterNumber: 3,
-    title: '这份报告可以公开吗？',
-    kind: 'single',
-    dimension: 'concern',
-    prompt: '你认为应该如何展示这份尚未得到充分验证的研究报告？',
-    options: [
-      option('A', '暂不展示，等待进一步验证。', { title: '暂不展示', description: '等待进一步验证。', icon: 'eye-off' }),
-      option('B', '仅作为初步研究线索在科研团队内部展示，并标注不确定性。', { title: '仅团队内部展示', description: '标注不确定性，仅作为初步研究线索。', icon: 'lock' }),
-      option('C', '可以向公众展示，但必须明确说明研究依据、局限与验证状态。', { title: '向公众展示并说明', description: '明确说明研究依据、局限与验证状态。', icon: 'globe-2' }),
-      option('D', '由专业研究人员决定是否公开。', { title: '由研究人员决定', description: '交由专业研究人员判断是否公开。', icon: 'user-check' }),
-    ],
-    researchPurpose: '了解公众对于AI生成科研信息的传播边界及风险沟通要求。',
-  },
-  ...(
-    [
-      ['Q08', 8, '初始预测', '请标记你此刻对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索独立验证、预测偏差与修正机制同公众信任之间的关系。'],
-      ['Q11', 11, '独立验证', '请重新标记你对这项研究结论的信任程度。', '通过同一参与者在连续信息情景中的信任度变化，探索独立验证、预测偏差与修正机制同公众信任之间的关系。'],
-    ] as const
-  ).map(([id, number, title, prompt, researchPurpose]) => ({
-    id,
-    number,
-    chapterId: 'ch4' as const,
-    chapterNumber: 4,
-    title,
-    kind: 'trust' as const,
-    dimension: 'trust' as const,
-    prompt,
-    options: TRUST_OPTIONS.map((t) => option(t.id, t.label)),
-    researchPurpose,
-  })),
-  {
-    id: 'Q12',
-    number: 12,
-    chapterId: 'ch5',
-    chapterNumber: 5,
-    title: '一条紧急消息',
-    kind: 'trust',
-    dimension: 'trust',
-    prompt: '请重新标记你对当前研究报告的信任程度。',
-    options: TRUST_OPTIONS.map((t) => option(t.id, t.label)),
-    researchPurpose: '观察预测偏差出现后公众信任的变化。',
-  },
-  {
-    id: 'Q14',
-    number: 14,
-    chapterId: 'ch5',
-    chapterNumber: 5,
-    title: 'CELL-01的修正报告',
-    kind: 'trust',
-    dimension: 'trust',
-    prompt: '请再次标记你对当前研究报告的信任程度。',
-    options: TRUST_OPTIONS.map((t) => option(t.id, t.label)),
-    researchPurpose: '探索主动报告错误、信息公开及修正机制与公众信任恢复之间的关系。',
-  },
-  {
-    id: 'Q15',
-    number: 15,
-    chapterId: 'ch5',
-    chapterNumber: 5,
-    title: '重新签署协作协议',
-    kind: 'permissions-reauth',
-    dimension: 'trust',
-    secondaryDimensions: ['concern'],
-    prompt: '经历此次事件后，你是否希望调整此前设定的自主权限？',
-    options: REAUTH_OPTIONS.map((o) => option(o.id, o.label, { title: o.shortLabel, description: o.description, icon: o.icon })),
-    researchPurpose: '对比风险事件发生前后的授权选择，了解公众信任变化与实际授权意愿之间的关系。',
-  },
-  {
-    id: 'Q16',
-    number: 16,
-    chapterId: 'ch6',
-    chapterNumber: 6,
-    title: '未来系统建设计划',
-    kind: 'multi3',
-    dimension: 'concern',
-    secondaryDimensions: ['trust'],
-    prompt: '请选出你认为最应优先完善的三项保障机制。',
-    options: SAFEGUARD_ITEMS.map((s) => option(s.id, s.label, { title: s.label.replace(/。$/, ''), icon: s.icon })),
-    researchPurpose: '了解公众对于负责任的AI科研系统建设的具体期待，为项目后续设计提供参考。',
-  },
-  {
-    id: 'Q17',
-    number: 17,
-    chapterId: 'ch6',
-    chapterNumber: 6,
-    title: '给未来科研伙伴的一封信',
-    kind: 'open',
-    dimension: 'expectation',
-    secondaryDimensions: ['concern', 'trust'],
-    prompt:
-      '“如果未来的我能够真正参与生命科学研究，你希望我成为什么样的科研伙伴？又有哪些事情是你希望我始终注意的？”',
-    options: [],
-    researchPurpose: '在协作档案页以选填留言收集预设选项之外的公众期待、顾虑及建议，为后续定性分析提供素材。',
-  },
+  question('Q01', 'ch1', '四封合作邀请', 'expectation', 'single',
+    '如果虚拟细胞技术能够进一步发展，你最希望它优先应用于以下哪个领域？',
+    DIRECTION_ORDER.map((id) => {
+      const d = DIRECTIONS[id];
+      return { id: d.optionId, label: d.title, description: d.invitation, icon: d.icon };
+    }), '虚拟细胞的优先应用方向'),
+  question('Q02', 'ch1', '系统升级计划', 'expectation', 'allocation',
+    '如果由你决定 CELL-01 的升级方向，你会如何分配这 4 个虚拟升级点？', UPGRADE_AREAS, '有限点数下的功能偏好'),
+  question('Q03-1', 'ch2', '理想自主研究能力', 'expectation', 'single',
+    '假设研究目标由人类确定，暂时不考虑实际操作权限，以下哪种自主研究能力最接近你对 AI 科研伙伴的期待？', IDEAL_OPTIONS, '理想的自主研究能力'),
+  question('Q03-2', 'ch2', '实际自主操作权限', 'trust', 'single',
+    '假设 CELL-01 已具备上述全部能力，在本次虚拟科研任务中，你愿意赋予它多大的自主操作权限？', AUTHORIZATION_OPTIONS, '本次任务的实际授权'),
+  question('Q04', 'ch3', '你的顾虑', 'concern', 'multi',
+    '与 CELL-01 共同开展研究时，你最担心出现哪些问题？', CONCERN_ITEMS, '最关心的风险或暂无特别顾虑'),
+  question('Q05', 'ch3', '打开研究报告', 'concern', 'single',
+    '如果只能优先了解一项信息，你会选择什么？',
+    REPORT_INFO_ITEMS.map(({ id, question: label, icon }) => ({ id, label, icon })), '优先了解的信息'),
+  ...TRUST_STAGES.map((stage, index) => question(stage.questionId, index === 0 ? 'ch4' : 'ch5',
+    stage.label, 'trust', 'trust', '此刻，你对 CELL-01 未来的研究预测有多大信心？', TRUST_OPTIONS, stage.context)),
+  question('Q07', 'ch5', '重新签署协作协议', 'trust', 'single',
+    '在下一项虚拟科研任务中，你愿意赋予 CELL-01 多大的自主操作权限？', AUTHORIZATION_OPTIONS, '下一次任务的实际授权'),
+  question('Q08', 'ch6', '未来系统建设计划', 'concern', 'multi',
+    '为了让 AI 更可靠地参与未来的科学研究，你认为最应该优先采取哪些措施？', SAFEGUARD_ITEMS, '优先采用的两项保障措施'),
+  question('Q09', 'ending', '给未来科研伙伴的一封信', 'expectation', 'open',
+    '如果未来的我能够真正参与生命科学研究，你希望我成为什么样的科研伙伴？又有哪些事情是你希望我始终注意的？', [], '可选的补充期待与顾虑'),
 ];
 
-/** 选填留言题：展示在最终协作档案页面，不属于主线推进流程 */
-export const ARCHIVE_LETTER_QUESTION_ID = 'Q17' as const;
-
-/** 主线调研题（12 道）：用于剧情推进、进度显示与数据统计口径 */
-export const MAIN_QUESTIONS: QuestionDef[] = QUESTIONS.filter((q) => q.id !== ARCHIVE_LETTER_QUESTION_ID);
-
-/** 非必答选填题（Q17） */
-export const OPTIONAL_QUESTIONS: QuestionDef[] = QUESTIONS.filter((q) => q.id === ARCHIVE_LETTER_QUESTION_ID);
+export const MAIN_QUESTIONS = QUESTIONS.filter((q) => q.id !== ARCHIVE_LETTER_QUESTION_ID);
+export const OPTIONAL_QUESTIONS = QUESTIONS.filter((q) => q.id === ARCHIVE_LETTER_QUESTION_ID);
 
 export const QUESTION_MAP: Record<string, QuestionDef> = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
 

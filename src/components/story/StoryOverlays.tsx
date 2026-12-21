@@ -188,7 +188,7 @@ function ResearchArchiveBody({
   card: KnowledgeCardDef;
   direction: DirectionContent | null;
 }): JSX.Element {
-  const sections = getResearchArchiveSections(direction);
+  const sections = getResearchArchiveSections();
   return (
     <div data-knowledge-card={card.code} className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -199,7 +199,7 @@ function ResearchArchiveBody({
       <p className="mt-0.5 text-xs text-violetx/85">{card.tagline}</p>
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y border-violetx/25 bg-violetx/[0.06] px-2.5 py-2">
         <span className="min-w-0 text-[12.5px] font-medium text-frost/90">
-          《{direction?.displayTitle ?? '初步预测研究报告'}》
+          {direction?.title} · 《细胞恢复过程中的通路活动》
         </span>
         <span className="text-[10.5px] tracking-[0.08em] text-frost/45">初步预测阶段 · 尚未人工审核 / 独立验证</span>
       </div>
@@ -222,23 +222,16 @@ function ResearchArchiveBody({
       </div>
 
       <p className="mt-3 text-[12.5px] leading-relaxed text-frost/75">{card.summary}</p>
-      <ul className="mt-2.5 space-y-1.5">
-        {card.points.map((p) => (
-          <li key={p} className="flex items-start gap-2 text-[12px] leading-relaxed text-frost/65">
-            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-violetx/80" />
-            {p}
-          </li>
-        ))}
-      </ul>
+
       <p className="mt-3 flex items-start gap-1.5 border border-violetx/20 bg-violetx/[0.05] px-2.5 py-2 text-[11.5px] leading-relaxed text-frost/60">
         <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violetx/80" />
-        本档案仅记录当前初步预测阶段的信息；专业人员审核与独立验证尚未完成，后续进展会随剧情另行更新。它属于剧情中的科研证据记录，不是额外的调研题目。
+        这份档案记录预测提出时的依据。后续结果在研究进展中另行展示。
       </p>
     </div>
   );
 }
 
-/* ───────────────────────── 知识卡正文（科普箱、自动弹出与报告内入口共用） ───────────────────────── */
+/* ───────────────────────── 知识卡正文（科普箱与报告内入口共用） ───────────────────────── */
 export function KnowledgeCardBody({
   card,
   direction = null,
@@ -259,17 +252,10 @@ export function KnowledgeCardBody({
       <h3 className="mt-1 text-base font-semibold text-frost sm:text-lg">{card.title}</h3>
       <p className="mt-0.5 text-xs text-cyanx/80">{card.tagline}</p>
       <div className="mt-2.5 border border-cyanx/15 bg-ink/60 px-2 py-2">
-        <KnowledgeDiagram id={card.illustration ?? card.id} />
+        <KnowledgeDiagram id={card.id} />
       </div>
       <p className="mt-2.5 text-[13px] leading-relaxed text-frost/85">{summary}</p>
-      <ul className="mt-2.5 space-y-1.5">
-        {card.points.map((p) => (
-          <li key={p} className="flex items-start gap-2 text-[12px] leading-relaxed text-frost/70">
-            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyanx/80" />
-            {p}
-          </li>
-        ))}
-      </ul>
+
     </div>
   );
 }
@@ -280,12 +266,14 @@ export function ScienceBoxModal({
   onClose,
   focusId,
   unlockedIds,
+  onRead,
   direction = null,
 }: {
   open: boolean;
   onClose: () => void;
   focusId: KnowledgeId | null;
   unlockedIds: KnowledgeId[];
+  onRead?: (id: KnowledgeId) => void;
   direction?: DirectionContent | null;
 }): JSX.Element {
   const [activeId, setActiveId] = useState<KnowledgeId>('k01');
@@ -294,12 +282,9 @@ export function ScienceBoxModal({
 
   useEffect(() => {
     if (!open) return;
-    if (focusId) {
-      setActiveId(focusId);
-      return;
-    }
-    const firstUnlocked = KNOWLEDGE_CARDS.find((k) => unlockedSet.has(k.id));
-    setActiveId(firstUnlocked ? firstUnlocked.id : 'k01');
+    const active = focusId ?? unlockedIds[0] ?? 'k04';
+    setActiveId(active);
+    if (unlockedSet.has(active)) onRead?.(active);
   }, [open, focusId]);
 
   const card = KNOWLEDGE_MAP[activeId] ?? KNOWLEDGE_CARDS[0];
@@ -319,7 +304,7 @@ export function ScienceBoxModal({
       footer={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[11.5px] leading-relaxed text-frost/45">
-            查阅科普箱不会影响当前剧情、题目选择或研究进度。未解锁的卡片会在主线剧情中自然出现。
+            查阅科普箱不会影响当前剧情、题目选择或研究进度。未解锁的卡片会在主线剧情中陆续解锁。
           </span>
           <HoloButton
             variant="primary"
@@ -328,7 +313,7 @@ export function ScienceBoxModal({
             data-testid="science-box-close"
             className="w-full shrink-0 whitespace-nowrap sm:w-auto"
           >
-            关闭，返回当前研究
+            {focusId ? '关闭并返回报告' : '收起并继续研究'}
           </HoloButton>
         </div>
       }
@@ -363,7 +348,10 @@ export function ScienceBoxModal({
                       data-selected={active}
                       data-knowledge-tab={k.code}
                       data-locked={!unlocked || undefined}
-                      onClick={() => setActiveId(k.id)}
+                      onClick={() => {
+                        setActiveId(k.id);
+                        if (unlocked) onRead?.(k.id);
+                      }}
                       className="option-card w-auto min-w-[152px] shrink-0 px-2.5 py-2 text-left sm:w-full sm:min-w-0"
                     >
                       <span className="flex items-center justify-between gap-1.5">
@@ -419,7 +407,7 @@ export function ScienceBoxModal({
               <div className="hud-kicker mt-3 text-frost/45">LOCKED · {card.code}</div>
               <p className="mt-1.5 text-sm font-medium text-frost/75">这张卡片尚未解锁</p>
               <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-frost/45">
-                它会在主线剧情推进时自然弹出；阅读并收起后自动收入科普箱。这里不会提前展示未解锁卡片的正文。
+                继续研究后，即可在这里查看新解锁的内容。
               </p>
             </div>
           )}
@@ -429,68 +417,6 @@ export function ScienceBoxModal({
   );
 }
 
-/* ───────────────────────── 科普卡片弹窗（剧情自动弹出 / 报告条目旁入口；仅正常关闭，无跳过） ───────────────────────── */
-export function KnowledgeAutoCard({
-  cardId,
-  onContinue,
-  continuing = false,
-  mode = 'auto',
-  direction = null,
-}: {
-  cardId: KnowledgeId | null;
-  onContinue: () => void;
-  continuing?: boolean;
-  mode?: 'auto' | 'report';
-  direction?: DirectionContent | null;
-}): JSX.Element {
-  const card = cardId ? KNOWLEDGE_MAP[cardId] : null;
-  const isReport = mode === 'report';
-  const isResearch = card?.category === 'research';
-
-  return (
-    <Modal
-      open={Boolean(card)}
-      onClose={onContinue}
-      hideClose
-      size="md"
-      kicker={
-        isReport
-          ? 'SCIENCE BOX // 报告辅助阅读 · 关闭后返回报告'
-          : isResearch
-            ? 'SCIENCE BOX // 研究档案卡片 · 读后自动收入科普箱'
-            : 'SCIENCE BOX // 科普卡片 · 读后自动收入科普箱'
-      }
-      title={card ? `${card.code} · ${card.title}` : '科普卡片'}
-      footer={
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-[11.5px] leading-relaxed text-frost/45">
-            {isReport
-              ? '完整研究报告已保留在下方。阅读完成后点击按钮，返回报告；卡片会自动收入科普箱。'
-              : '剧情已暂停。关闭卡片后，它会自动收入科普箱，可在研究间隙随时重新查看。'}
-          </span>
-          <HoloButton
-            variant="primary"
-            icon="arrow-right"
-            loading={continuing}
-            onClick={onContinue}
-            data-testid="knowledge-auto-continue"
-            className="w-full shrink-0 whitespace-nowrap sm:w-auto"
-          >
-            {isReport ? '关闭并返回报告' : '收起并继续研究'}
-          </HoloButton>
-        </div>
-      }
-    >
-      {card && (
-        <div data-knowledge-auto={card.code}>
-          <KnowledgeCardBody card={card} direction={direction} />
-        </div>
-      )}
-    </Modal>
-  );
-}
-
-/* ───────────────────────── 设置弹窗 ───────────────────────── */
 export function SettingsModal({
   open,
   onClose,
@@ -660,7 +586,7 @@ export function ExitConfirm({
       }
     >
       <p className="text-sm leading-relaxed text-frost/85">
-        你的作答进度已自动保存在本机浏览器中。下次打开封面，点击「继续上次任务」即可从这里继续。
+        已提交的进度保存在本机。请保留本标签页，在封面点击「继续上次任务」即可继续。
       </p>
       <p className="mt-2 text-xs leading-relaxed text-frost/50">
         继续时将回到当前环节的开头；已经确认提交的选择不会丢失。

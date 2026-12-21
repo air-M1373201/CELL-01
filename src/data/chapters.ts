@@ -31,15 +31,15 @@ export const CHAPTERS: ChapterDef[] = [
     code: 'CHAPTER 03',
     title: '第一次意外发现',
     subtitle: '观察虚拟细胞，评估一份尚未验证的报告',
-    objective: '探索公众对 AI 预测结果的处理倾向及信息需求',
+    objective: '了解公众的风险顾虑及信息需求',
   },
   {
     id: 'ch4',
     number: 4,
     code: 'CHAPTER 04',
     title: '一份不断完善的研究报告',
-    subtitle: '在信息逐步补充中，标记你的信任程度',
-    objective: '观察解释与局限、专业审核、独立验证与信任变化的关系',
+    subtitle: '查看第一组实验结果，判断未来预测的可靠性',
+    objective: '记录第一组验证结果公布后对未来预测的信心',
   },
   {
     id: 'ch5',
@@ -69,5 +69,4 @@ export const CHAPTERS: ChapterDef[] = [
 
 export const CHAPTER_MAP = Object.fromEntries(CHAPTERS.map((c) => [c.id, c])) as Record<string, ChapterDef>;
 
-/** 主线调研题数量（12 道）；Q17 为档案页选填留言，不计入主线进度 */
-export const TOTAL_QUESTIONS = 12;
+export const TOTAL_QUESTIONS = 8;

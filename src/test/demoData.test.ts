@@ -1,407 +1,254 @@
-import { describe, expect, it } from 'vitest';
-import { generateDemoData } from '../services/demoData';
-import { computeAdminStats, filterSessions } from '../services/adminStats';
-import { DIRECTION_ORDER } from '../data/directions';
-import { getQ06PresentationOrder } from '../game/branching';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { MAIN_QUESTIONS, TRUST_STAGES, UPGRADE_AREAS } from '../data/questions';
+import { getQuestionNode } from '../data/story';
 import type { GameSession } from '../game/types';
+import { computeAdminStats, filterSessions } from '../services/adminStats';
+import AdminPage from '../pages/AdminPage';
+import { generateDemoData, loadDemoData } from '../services/demoData';
+import * as csv from '../services/exportCsv';
+import { STORAGE_KEYS } from '../services/storageKeys';
+import { surveyService } from '../services/surveyService';
 
-const FIXED_NOW = Date.UTC(2026, 11, 20, 6, 0, 0);
-const REPORT_IDS = ['basis', 'process', 'limitations', 'human_review', 'validation'];
-const TRUST_IDS = ['Q08', 'Q11', 'Q12', 'Q14'] as const;
+vi.mock('../components/scene/LabEnvironment', () => ({ LabEnvironment: () => null }));
+vi.mock('../hooks/useSfx', () => ({ useSfx: () => () => undefined }));
+vi.mock('../services/surveyService', () => ({
+  adminAccessCode: 'test',
+  surveyService: { kind: 'local', saveStep: vi.fn(), listSessions: vi.fn(), listResponses: vi.fn() },
+}));
 
-describe('演示数据生成', () => {
-  const { sessions, responses } = generateDemoData(FIXED_NOW);
+const now = Date.parse('2026-04-05T06:00:00.000Z');
+const { sessions, responses } = generateDemoData(now);
 
-  it('共 27 个会话：24 完成、2 进行中、1 退出，全部为演示数据且编号唯一', () => {
+describe('新版演示数据', () => {
+  it('每次生成相同标记、编号和会话，覆盖完成、进行中和暂不参与', () => {
+    expect(generateDemoData(now)).toEqual({ sessions, responses });
     expect(sessions).toHaveLength(27);
-    const completed = sessions.filter((s) => s.status === 'completed');
-    const inProgress = sessions.filter((s) => s.status === 'in_progress');
-    const declined = sessions.filter((s) => s.status === 'declined');
-    expect(completed).toHaveLength(24);
-    expect(inProgress).toHaveLength(2);
-    expect(declined).toHaveLength(1);
-    expect(inProgress.map((s) => Object.keys(s.answers).length).sort((a, b) => a - b)).toEqual([6, 11]);
-    expect(declined[0].consent).toBe(false);
-    expect(declined[0].startedAt).toBeNull();
-    expect(new Set(sessions.map((s) => s.id)).size).toBe(27);
-    expect(new Set(sessions.map((s) => s.participantId)).size).toBe(27);
-    sessions.forEach((s) => {
-      expect(s.isDemo).toBe(true);
-      expect(s.schemaVersion).toBe(1);
-    });
-    completed.forEach((s) => {
-      expect(s.completedAt).toBeTruthy();
-      expect(s.startedAt).toBeTruthy();
-      expect(Object.keys(s.answers)).toHaveLength(13);
-      expect(s.currentNodeId).toBe('__complete__');
-      expect(s.consent).toBe(true);
-    });
+    expect(new Set(sessions.map(s => s.id)).size).toBe(27);
+    expect(new Set(sessions.map(s => s.participantId)).size).toBe(27);
+    expect(sessions.every(s => s.schemaVersion === 2 && s.isDemo)).toBe(true);
+    expect(sessions.filter(s => s.status === 'completed')).toHaveLength(24);
+    expect(sessions.filter(s => s.status === 'in_progress').map(s => s.currentNodeId))
+      .toEqual([getQuestionNode('Q06-1')!.id, 'ch6_end']);
+    expect(sessions[26]).toMatchObject({ status: 'declined', consent: false, answers: {} });
   });
 
-  it('相同基准时间生成结果确定一致', () => {
-    const again = generateDemoData(FIXED_NOW);
-    expect(JSON.stringify(again)).toBe(JSON.stringify({ sessions, responses }));
-  });
-
-  it('作答记录与所有会话的答案一一对应', () => {
-    const ids = new Set(sessions.map((s) => s.id));
-    expect(new Set(responses.map((r) => r.id)).size).toBe(responses.length);
-    expect(responses.every((r) => ids.has(r.sessionId))).toBe(true);
-    expect(responses.every((r) => r.isDemo)).toBe(true);
-    const answerTotal = sessions.reduce((sum, s) => sum + Object.keys(s.answers).length, 0);
-    expect(answerTotal).toBe(24 * 13 + 6 + 11);
-    expect(responses).toHaveLength(answerTotal);
-    expect(responses).toHaveLength(329);
-    expect(responses.some((r) => (['Q03', 'Q09', 'Q10', 'Q13'] as string[]).includes(r.questionId))).toBe(false);
-  });
-
-  it('作答内容符合正式题目约束', () => {
-    const completed = sessions.filter((s) => s.status === 'completed');
-    for (const s of completed) {
-      const q02 = s.answers.Q02!.answerData.allocation as Record<string, number>;
-      const values = Object.values(q02);
-      expect(values).toHaveLength(5);
-      expect(values.every((v) => Number.isInteger(v) && v >= 0 && v <= 6)).toBe(true);
-      expect(values.reduce((a, b) => a + b, 0)).toBe(6);
-
-      const q06 = s.answers.Q06!;
-      expect(q06.optionIds).toHaveLength(2);
-      expect(new Set(q06.optionIds).size).toBe(2);
-      expect(q06.optionIds.every((id) => REPORT_IDS.includes(id))).toBe(true);
-      expect(q06.skipped).toBe(false);
-      expect(q06.answerData).toMatchObject({
-        selected: q06.optionIds,
-        presentationOrder: getQ06PresentationOrder(),
-        submitted: true,
-        submittedAt: q06.answeredAt,
+  it('作答明细与答案一一对应，保持任务编号、选项、呈现顺序和版本一致', () => {
+    expect(responses).toHaveLength(24 * 11 + 6 + 11 + 16);
+    expect(new Set(responses.map(r => r.id)).size).toBe(responses.length);
+    expect(sessions.reduce((n, s) => n + Object.keys(s.answers).length, 0)).toBe(responses.length);
+    for (const r of responses) {
+      const s = sessions.find(o => o.id === r.sessionId)!;
+      const answer = s.answers[r.questionId]!;
+      expect(r).toMatchObject({
+        participantId: s.participantId, isDemo: true, schemaVersion: 2, optionIds: answer.optionIds,
+        optionLabels: answer.optionLabels, answerData: answer.answerData, answerText: answer.answerText,
       });
-      const presentation = q06.answerData.presentationOrder as string[];
-      expect([...presentation].sort()).toEqual([...REPORT_IDS].sort());
-      expect(Number.isFinite(Date.parse(q06.answerData.submittedAt as string))).toBe(true);
+    }
+  });
 
-      expect(s.answers.Q16!.optionIds).toHaveLength(3);
-      expect(new Set(s.answers.Q16!.optionIds).size).toBe(3);
-      expect(s.answers.Q16!.optionIds.every((id) => 'ABCDEFG'.includes(id))).toBe(true);
-
-      expect(s.answers.Q08!.optionIds[0]).toMatch(/^T[1-6]$/);
-      TRUST_IDS.forEach((qid) => {
-        expect(qid in s.answers).toBe(true);
-        expect(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']).toContain(s.answers[qid]!.optionIds[0]);
-      });
-      const answerKeys = Object.keys(s.answers) as string[];
-      expect(answerKeys).toHaveLength(13);
-      expect(answerKeys).not.toContain('Q03');
-      expect(answerKeys).not.toContain('Q09');
-      expect(answerKeys).not.toContain('Q10');
-      expect(answerKeys).not.toContain('Q13');
-      expect(answerKeys).toContain('Q17');
-      expect(s.branch.collaborationMode).toBe('assistant');
-
-      expect(['A', 'B', 'C', 'D']).toContain(s.answers.Q15!.optionIds[0]);
-      expect(DIRECTION_ORDER).toContain(s.branch.directionId);
-      expect(s.branch.directionAssignedBySystem).toBe(false);
-      expect(['A', 'B', 'C']).toContain(s.branch.initialProtocol);
-      expect(s.answers.Q01!.optionIds[0]).not.toBe('E');
-      expect(s.answers.Q04!.optionIds[0]).not.toBe('D');
-      const q17 = s.answers.Q17!;
-      if (q17.skipped) {
-        expect(q17.answerText).toBe('');
-      } else {
-        expect(q17.answerText.length).toBeGreaterThan(0);
-        expect(q17.answerText.length).toBeLessThanOrEqual(500);
+  it('严格使用四点分配、两级协议、顾虑互斥项、首问和七选二', () => {
+    expect(MAIN_QUESTIONS).toHaveLength(11);
+    for (const s of sessions.filter(s => s.status === 'completed')) {
+      const a = s.answers;
+      expect(MAIN_QUESTIONS.every(q => a[q.id])).toBe(true);
+      const points = a.Q02!.answerData.allocation as Record<string, number>;
+      expect(Object.keys(points)).toEqual(UPGRADE_AREAS.map(o => o.id));
+      expect(Object.values(points).reduce((x, y) => x + y, 0)).toBe(4);
+      for (const id of ['Q02', 'Q04', 'Q08'] as const) {
+        expect(a[id]!.answerData.presentationOrder).toEqual(s.optionOrders![id]);
       }
+      expect(s.optionOrders!.Q04!.at(-1)).toBe('G');
+      expect(s.branch.idealProtocol).toBe(a['Q03-1']!.optionIds[0]);
+      expect(s.branch.initialProtocol).toBe(a['Q03-2']!.optionIds[0]);
+      expect(s.branch.reauthChoice).toBe(a.Q07!.optionIds[0]);
+      const concerns = a.Q04!.optionIds;
+      expect(concerns.length).toBeGreaterThanOrEqual(1);
+      expect(concerns.length).toBeLessThanOrEqual(2);
+      if (concerns.includes('G')) expect(concerns).toEqual(['G']);
+      const order = a.Q05!.answerData.presentationOrder as string[];
+      expect(order[0]).toBe(a.Q05!.optionIds[0]);
+      expect([...order].sort()).toEqual(['A', 'B', 'C', 'D']);
+      expect(new Set(a.Q08!.optionIds).size).toBe(2);
+      expect(a.Q08!.optionIds).toHaveLength(2);
     }
   });
 });
 
-describe('管理端统计 computeAdminStats', () => {
-  const { sessions } = generateDemoData(FIXED_NOW);
+describe('研究人员统计', () => {
+  const stats = computeAdminStats(sessions, 'demo');
 
-  it('总览指标：参与人数、完成人数与完成率、平均用时', () => {
-    const stats = computeAdminStats(sessions, 'all');
-    expect(stats.filter).toBe('all');
-    expect(stats.overview.totalSessions).toBe(27);
-    expect(stats.overview.demoSessions).toBe(27);
-    expect(stats.overview.formalSessions).toBe(0);
-    expect(stats.overview.completed).toBe(24);
-    expect(stats.overview.inProgress).toBe(2);
-    expect(stats.overview.declined).toBe(1);
-    expect(stats.overview.participants).toBe(26);
-    expect(stats.overview.completionRate).toBeCloseTo(24 / 26, 10);
-    expect(stats.overview.averageDurationMs).not.toBeNull();
-    expect(stats.overview.averageDurationMs!).toBeGreaterThan(0);
-    expect(stats.overview.totalAnswered).toBe(24 * 12 + 6 + 11);
-    expect(stats.overview.totalAnswered).toBe(305);
-    expect(stats.overview.lastCompletedAt).toBeTruthy();
-    expect(stats.sessions).toHaveLength(27);
-    for (let i = 1; i < stats.sessions.length; i += 1) {
-      expect(stats.sessions[i - 1].updatedAt >= stats.sessions[i].updatedAt).toBe(true);
+  it('完成率以已同意会话为基数，作答分布保留中途进度', () => {
+    expect(stats.overview).toMatchObject({
+      participants: 26, completed: 24, inProgress: 2, declined: 1,
+      completionRate: 24 / 26, totalAnswered: 24 * 11 + 6 + 11,
+    });
+    expect(stats.overview.averageDurationMs).toBeGreaterThan(0);
+    expect(stats.questions).toHaveLength(12);
+    expect(stats.questions.map(q => q.answered)).toEqual([26, 26, 26, 26, 26, 26, 25, 25, 25, 25, 25, 16]);
+    expect(stats.dimensions.flatMap(d => d.primaryQuestionIds).sort()).toEqual(MAIN_QUESTIONS.map(q => q.id).sort());
+  });
+
+  it('保留并列最高项，顾虑 G 单列，多选比例以本题会话数计算', () => {
+    const allocations = stats.questions[1].averagePerOption!;
+    expect(allocations).toHaveLength(5);
+    expect(allocations.reduce((sum, a) => sum + a.average, 0)).toBeCloseTo(4);
+    expect(allocations.reduce((sum, a) => sum + a.top, 0)).toBeGreaterThan(26);
+    const concerns = stats.questions.find(q => q.questionId === 'Q04')!;
+    expect(concerns.extras).toEqual([expect.objectContaining({ id: 'G', count: 4, ratio: 4 / 26 })]);
+    expect(concerns.options).toHaveLength(6);
+    const safeguards = stats.questions.find(q => q.questionId === 'Q08')!;
+    expect(safeguards.options.reduce((n, o) => n + o.ratio, 0)).toBeCloseTo(2);
+  });
+
+  it('三轮分档，双方都有效才比较，同一会话中的 F 不影响其他两轮配对', () => {
+    const sample = [['T1', 'T6', 'T4'], ['T4', 'T4', 'T2'], ['T6', 'T3', 'T6']].map((ids, i) => {
+      const s = structuredClone(sessions[i]);
+      TRUST_STAGES.forEach((stage, j) => {
+        const a = s.answers[stage.questionId]!;
+        a.optionIds = [ids[j]];
+        a.answerData.trustScore = ids[j] === 'T6' ? null : Number(ids[j][1]);
+      });
+      return s;
+    });
+    const paired = computeAdminStats(sample, 'all');
+    expect(paired.trustStages).toHaveLength(3);
+    expect(paired.trustStages[0]).toMatchObject({ counts: [1, 0, 0, 1, 0], valid: 2, average: 2.5, unknown: 1 });
+    expect(paired.trustTransitions).toMatchObject([
+      { comparable: 1, up: 0, same: 1, down: 0, meanDelta: 0 },
+      { comparable: 2, up: 1, same: 0, down: 1, meanDelta: 0.5 },
+      { comparable: 1, up: 0, same: 0, down: 1, meanDelta: -2 },
+    ]);
+  });
+
+  it('理想与初始权限交叉计数，再次授权只与本会话初始权限比较', () => {
+    expect(stats.expectationByPermission.comparable).toBe(26);
+    expect(stats.expectationByPermission.counts.flat().reduce((n, v) => n + v, 0)).toBe(26);
+    const change = stats.permissionChanges;
+    expect(change.comparable).toBe(25);
+    expect(change.up + change.same + change.down).toBe(25);
+    expect(change.counts[1][0]).toBe(sessions.filter(s => s.branch.initialProtocol === 'B' && s.branch.reauthChoice === 'A').length);
+  });
+
+  it('留言、跳过、未提交、访谈意愿和体验反馈分开统计', () => {
+    expect(stats.questions.at(-1)!.extras.map(o => o.count)).toEqual([8, 8]);
+    expect(stats.followUp).toMatchObject({ willingSubmitted: 12, feedbackSubmitted: 12 });
+    const times = stats.followUp.feedbacks.map(f => f.submittedAt);
+    expect(times).toEqual([...times].sort().reverse());
+  });
+
+  it('新旧题本与演示标记分别筛选，旧版同名答案不并入新版统计', () => {
+    const legacy: GameSession = { ...sessions[0], id: 'legacy', schemaVersion: 1, isDemo: false };
+    const pending: GameSession = { ...sessions[0], id: 'pending', consent: null, status: 'in_progress', isDemo: false };
+    const all = [legacy, pending, ...sessions];
+    expect(filterSessions(all, 'formal', 1)).toEqual([legacy]);
+    expect(filterSessions(all, 'formal', 2)).toEqual([pending]);
+    expect(computeAdminStats(all, 'all').overview.participants).toBe(26);
+    expect(computeAdminStats(all, 'all', 1).questions).toEqual([]);
+    expect(computeAdminStats(all, 'all', 1).trustStages).toEqual([]);
+    const empty = computeAdminStats([], 'all');
+    expect(empty.overview.completionRate).toBe(0);
+    expect(empty.trustStages.every(t => t.average === null)).toBe(true);
+    expect(empty.trustTransitions.every(t => t.comparable === 0 && t.meanDelta === null)).toBe(true);
+  });
+});
+
+
+describe('研究人员操作', () => {
+  it('读取异常时不误报为空，演示写入中断时提示重试', async () => {
+    vi.mocked(surveyService.listSessions).mockRejectedValueOnce(new Error('read')).mockResolvedValueOnce([]);
+    vi.mocked(surveyService.saveStep).mockRejectedValueOnce(new Error('write'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    sessionStorage.setItem(STORAGE_KEYS.adminUnlocked, '1');
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(MemoryRouter, {
+        initialEntries: ['/research-admin'], future: { v7_startTransition: true, v7_relativeSplatPath: true },
+      }, createElement(AdminPage))));
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('读取调研数据失败');
+      expect(host.textContent).not.toContain('当前范围内暂无数据');
+      const load = Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim() === '载入演示数据')!;
+      await act(async () => load.click());
+      expect(host.textContent).toContain('演示数据未能全部保存');
+      expect(host.textContent).not.toContain('本机已保存');
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      sessionStorage.removeItem(STORAGE_KEYS.adminUnlocked);
+      error.mockRestore();
+      vi.unstubAllGlobals();
+      vi.clearAllMocks();
     }
   });
 
-  it('12 题 + 1 选填分布统计口径正确（含 Q06 五选二）', () => {
-    const stats = computeAdminStats(sessions, 'all');
-    expect(stats.questions).toHaveLength(13);
-    expect(stats.questions.map((q) => q.questionId)).toEqual([
-      'Q01', 'Q02', 'Q04', 'Q05', 'Q06', 'Q07', 'Q08',
-      'Q11', 'Q12', 'Q14', 'Q15', 'Q16', 'Q17',
-    ]);
-    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q03');
-    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q09');
-    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q10');
-    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q13');
-    stats.questions.forEach((q) => {
-      expect(q.base).toBe(24);
-      expect(q.answered).toBe(24);
-    });
-
-    const byId = Object.fromEntries(stats.questions.map((q) => [q.questionId, q]));
-
-    const q01 = byId.Q01;
-    expect(q01.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
-    expect(q01.options.reduce((s, o) => s + o.count, 0)).toBe(24);
-    expect(q01.options.reduce((s, o) => s + o.ratio, 0)).toBeCloseTo(1, 10);
-    expect(q01.extras).toEqual([]);
-
-    const q02 = byId.Q02;
-    expect(q02.averagePerOption).toHaveLength(5);
-    expect(q02.averagePerOption!.reduce((s, a) => s + a.average, 0)).toBeCloseTo(6, 10);
-    expect(q02.averagePerOption!.reduce((s, a) => s + a.share, 0)).toBeCloseTo(1, 10);
-    q02.averagePerOption!.forEach((a) => {
-      expect(a.average).toBeGreaterThanOrEqual(0);
-      expect(a.average).toBeLessThanOrEqual(6);
-      expect(a.count).toBeGreaterThanOrEqual(0);
-      expect(a.count).toBeLessThanOrEqual(24);
-    });
-
-    const q06 = byId.Q06;
-    expect(q06.kind).toBe('priority-pair');
-    expect(q06.options.map((o) => o.id)).toEqual(REPORT_IDS);
-    expect(q06.options.map((o) => o.label)).toEqual(['预测依据', '推理过程', '出错可能', '专业人员审核', '真实实验验证']);
-    expect(q06.extras).toHaveLength(0);
-    expect(q06.averageSelected).not.toBeNull();
-    expect(q06.averageSelected!).toBeCloseTo(2, 10);
-    expect(q06.options.reduce((s, o) => s + o.count, 0)).toBe(48);
-    expect(q06.options.reduce((s, o) => s + o.ratio, 0)).toBeCloseTo(2, 10);
-    q06.options.forEach((o) => {
-      expect(o.count).toBeGreaterThanOrEqual(0);
-      expect(o.count).toBeLessThanOrEqual(24);
-      expect(o.ratio).toBeCloseTo(o.count / 24, 10);
-    });
-    expect(q06.note).toContain('恰好两项');
-    expect(q06.note).toContain('不解释为信任或风险认知的绝对水平');
-
-    const q15 = byId.Q15;
-    expect(q15.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
-    expect(q15.options.reduce((s, o) => s + o.count, 0)).toBe(24);
-    expect(q15.extras).toHaveLength(4);
-    expect(q15.extras.reduce((s, o) => s + o.count, 0)).toBe(24);
-
-    const q16 = byId.Q16;
-    expect(q16.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-    expect(q16.options).toHaveLength(7);
-    expect(q16.options.reduce((s, o) => s + o.count, 0)).toBe(72);
-    expect(q16.options.reduce((s, o) => s + o.ratio, 0)).toBeCloseTo(3, 10);
-
-    TRUST_IDS.forEach((qid) => {
-      const q = byId[qid];
-      expect(q.kind).toBe('trust');
-      expect(q.options.map((o) => o.id)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5']);
-      expect(q.extras).toHaveLength(1);
-      expect(q.extras[0].id).toBe('T6');
-      expect(q.validN + q.extras[0].count).toBe(24);
-      expect(q.options.reduce((s, o) => s + o.count, 0)).toBe(q.validN);
-      if (q.validN > 0) {
-        expect(q.average).not.toBeNull();
-        expect(q.average!).toBeGreaterThanOrEqual(0);
-        expect(q.average!).toBeLessThanOrEqual(4);
-      }
-    });
-
-    const q17 = byId.Q17;
-    expect(q17.openAnswers).toHaveLength(24);
-    expect(q17.extras).toHaveLength(2);
-    expect(q17.extras.reduce((s, o) => s + o.count, 0)).toBe(24);
-    const written = q17.extras.find((e) => e.id === 'submitted')!.count;
-    const skipped = q17.extras.find((e) => e.id === 'skipped')!.count;
-    expect(written + skipped).toBe(24);
-    expect(q17.openAnswers!.filter((a) => !a.skipped)).toHaveLength(written);
-    expect(q17.note).toContain('档案页选填留言');
+  it('演示数据按会话和关联作答一并保存，不逐条拆分写入', async () => {
+    const result = await loadDemoData();
+    const calls = vi.mocked(surveyService.saveStep).mock.calls;
+    expect(result).toEqual({ sessions: sessions.length, responses: responses.length });
+    expect(calls).toHaveLength(sessions.length);
+    expect(calls.flatMap(([, records]) => records)).toHaveLength(responses.length);
+    for (const [s, records] of calls) {
+      expect(records).toHaveLength(Object.keys(s.answers).length);
+      expect(records.every(r => r.sessionId === s.id && r.isDemo && r.schemaVersion === 2)).toBe(true);
+    }
   });
 
-  it('四轮信任阶段与相邻阶段配对变化', () => {
-    const stats = computeAdminStats(sessions, 'all');
-    expect(stats.trustStages).toHaveLength(4);
-    expect(stats.trustStages.map((s) => s.questionId)).toEqual(['Q08', 'Q11', 'Q12', 'Q14']);
-    expect(stats.trustStages.map((s) => s.label)).toEqual(['初始信任', '信任建立', '信任受损', '信任修复']);
-    stats.trustStages.forEach((stage) => {
-      expect(stage.answered).toBe(24);
-      expect(stage.valid + stage.unknown).toBe(24);
-      expect(stage.counts).toHaveLength(5);
-      expect(stage.counts.reduce((a, b) => a + b, 0)).toBe(stage.valid);
-      if (stage.valid > 0) {
-        expect(stage.average).not.toBeNull();
-        expect(stage.average!).toBeGreaterThanOrEqual(0);
-        expect(stage.average!).toBeLessThanOrEqual(4);
+  it('按题本和来源筛选后只读查看档案，返回后保留筛选并限定备份范围', async () => {
+    const legacy: GameSession = {
+      ...sessions[0], id: 'v1-old', participantId: 'legacy-person', isDemo: false, schemaVersion: 1,
+    };
+    const oldRecord = { ...responses[0], sessionId: legacy.id, isDemo: false, schemaVersion: undefined };
+    vi.mocked(surveyService.listSessions).mockResolvedValue([legacy, sessions[0]]);
+    vi.mocked(surveyService.listResponses).mockResolvedValue([oldRecord, responses[0]]);
+    const download = vi.spyOn(csv, 'downloadJson').mockImplementation(() => {});
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    sessionStorage.setItem(STORAGE_KEYS.adminUnlocked, '1');
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    function Screen() {
+      const location = useLocation();
+      const navigate = useNavigate();
+      if (location.pathname === '/archive') {
+        return createElement('button', { onClick: () => navigate(-1) },
+          '返回管理页 ' + location.search + ' ' + String(location.state?.fromAdmin));
       }
-    });
-    expect(stats.trustTransitions).toHaveLength(3);
-    expect(stats.trustTransitions.map((t) => [t.fromLabel, t.toLabel])).toEqual([
-      ['初始信任', '信任建立'],
-      ['信任建立', '信任受损'],
-      ['信任受损', '信任修复'],
-    ]);
-    stats.trustTransitions.forEach((t) => {
-      expect(t.comparable).toBeGreaterThan(0);
-      expect(t.comparable).toBeLessThanOrEqual(24);
-      expect(t.up + t.same + t.down).toBe(t.comparable);
-      expect(t.meanDelta).not.toBeNull();
-    });
-  });
-
-  it('三大调研维度归属与要点摘要', () => {
-    const stats = computeAdminStats(sessions, 'all');
-    expect(stats.dimensions.map((d) => d.id)).toEqual(['expectation', 'concern', 'trust']);
-    const [expectation, concern, trust] = stats.dimensions;
-    expect(expectation.label).toBe('公众期待');
-    expect(concern.label).toBe('公众顾虑');
-    expect(trust.label).toBe('公众信任');
-
-    expect(expectation.primaryQuestionIds).toEqual(['Q01', 'Q02']);
-    expect(concern.primaryQuestionIds).toEqual(['Q04', 'Q05', 'Q07', 'Q16']);
-    expect(trust.primaryQuestionIds).toEqual(['Q06', 'Q08', 'Q11', 'Q12', 'Q14', 'Q15']);
-
-    expect(expectation.relatedQuestionIds).toEqual(['Q01', 'Q02']);
-    expect(concern.relatedQuestionIds).toEqual(['Q04', 'Q05', 'Q06', 'Q07', 'Q15', 'Q16']);
-    expect(trust.relatedQuestionIds).toEqual(['Q04', 'Q05', 'Q06', 'Q08', 'Q11', 'Q12', 'Q14', 'Q15', 'Q16']);
-    expect(trust.relatedQuestionIds).not.toContain('Q13');
-    expect(trust.relatedQuestionIds).not.toContain('Q17');
-    expect(expectation.relatedQuestionIds).not.toContain('Q17');
-
-    expect(trust.trustAverage).not.toBeNull();
-    expect(trust.trustAverage!).toBeGreaterThanOrEqual(0);
-    expect(trust.trustAverage!).toBeLessThanOrEqual(4);
-    expect(expectation.trustAverage).toBeNull();
-
-    stats.dimensions.forEach((d) => {
-      expect(d.answeredResponses).toBe(d.primaryQuestionIds.length * 24);
-      expect(d.totalResponses).toBe(d.primaryQuestionIds.length * 24);
-      expect(d.highlights).toHaveLength(d.primaryQuestionIds.length);
-      d.highlights.forEach((h) => {
-        expect(h.value.length).toBeGreaterThan(0);
-        expect(h.value).not.toBe('暂无数据');
-        expect(h.value).not.toContain('NaN');
-      });
-    });
-    expect(trust.highlights.find((h) => h.questionId === 'Q06')!.value).toContain('人均选择 2.0 项');
-  });
-
-  it('正式/演示筛选与按编号隔离', () => {
-    const mixed: GameSession[] = sessions.map((s, i) =>
-      i === 0 ? { ...s, isDemo: false, id: 'FORMAL-001', participantId: 'P-FORMAL01' } : s,
-    );
-    const all = computeAdminStats(mixed, 'all');
-    const formal = computeAdminStats(mixed, 'formal');
-    const demo = computeAdminStats(mixed, 'demo');
-
-    expect(all.overview.totalSessions).toBe(27);
-    expect(all.overview.formalSessions).toBe(1);
-    expect(all.overview.demoSessions).toBe(26);
-
-    expect(formal.overview.totalSessions).toBe(1);
-    expect(formal.overview.completed).toBe(1);
-    expect(formal.overview.formalSessions).toBe(1);
-    expect(formal.overview.demoSessions).toBe(0);
-    expect(formal.sessions.map((s) => s.id)).toEqual(['FORMAL-001']);
-    formal.questions.forEach((q) => {
-      expect(q.base).toBe(1);
-      expect(q.answered).toBe(1);
-    });
-    expect(formal.trustStages).toHaveLength(4);
-
-    expect(demo.overview.totalSessions).toBe(26);
-    expect(demo.overview.completed).toBe(23);
-    expect(demo.overview.demoSessions).toBe(26);
-    expect(demo.overview.formalSessions).toBe(0);
-    expect(filterSessions(mixed, 'formal').every((s) => !s.isDemo)).toBe(true);
-    expect(filterSessions(mixed, 'demo').every((s) => s.isDemo)).toBe(true);
-  });
-
-  it('空数据不产生 NaN 且字段安全', () => {
-    const stats = computeAdminStats([], 'all');
-    expect(stats.overview.totalSessions).toBe(0);
-    expect(stats.overview.participants).toBe(0);
-    expect(stats.overview.completionRate).toBe(0);
-    expect(stats.overview.averageDurationMs).toBeNull();
-    expect(stats.overview.lastCompletedAt).toBeNull();
-    expect(stats.overview.totalAnswered).toBe(0);
-    expect(stats.questions).toHaveLength(13);
-    stats.questions.forEach((q) => {
-      expect(q.base).toBe(0);
-      expect(q.answered).toBe(0);
-      expect(q.average).toBeNull();
-      q.options.forEach((o) => {
-        expect(o.count).toBe(0);
-        expect(o.ratio).toBe(0);
-      });
-    });
-    const q06 = stats.questions.find((q) => q.questionId === 'Q06')!;
-    expect(q06.averageSelected).toBeNull();
-    expect(q06.options).toHaveLength(5);
-    expect(q06.extras).toEqual([]);
-    expect(stats.trustStages).toHaveLength(4);
-    stats.trustStages.forEach((s) => {
-      expect(s.answered).toBe(0);
-      expect(s.average).toBeNull();
-      expect(s.unknown).toBe(0);
-    });
-    expect(stats.trustTransitions).toHaveLength(3);
-    stats.trustTransitions.forEach((t) => {
-      expect(t.comparable).toBe(0);
-      expect(t.meanDelta).toBeNull();
-    });
-    stats.dimensions.forEach((d) => {
-      expect(d.answeredResponses).toBe(0);
-      expect(d.trustAverage).toBeNull();
-      d.highlights.forEach((h) => expect(h.value).toBe('暂无数据'));
-    });
-    expect(stats.followUp.submitted).toBe(0);
-    expect(stats.followUp.feedbacks).toEqual([]);
-    expect(JSON.stringify(stats)).not.toContain('NaN');
-  });
-
-  it('后续访谈反馈统计与倒序排列', () => {
-    const withFollowUps: GameSession[] = sessions.map((s) => {
-      if (s.id === sessions[0].id) {
-        return {
-          ...s,
-          followUp: { willing: 'yes', feedback: '愿意参加后续访谈', submittedAt: '2026-12-19T10:00:00.000Z' },
-        };
-      }
-      if (s.id === sessions[1].id) {
-        return {
-          ...s,
-          followUp: { willing: 'unsure', feedback: '', submittedAt: '2026-12-19T12:00:00.000Z' },
-        };
-      }
-      if (s.id === sessions[2].id) {
-        return {
-          ...s,
-          followUp: { willing: '', feedback: '仅文字反馈', submittedAt: '2026-12-19T11:00:00.000Z' },
-        };
-      }
-      return s;
-    });
-    const stats = computeAdminStats(withFollowUps, 'all');
-    expect(stats.followUp.submitted).toBe(3);
-    expect(stats.followUp.willingYes).toBe(1);
-    expect(stats.followUp.willingUnsure).toBe(1);
-    expect(stats.followUp.willingNo).toBe(0);
-    expect(stats.followUp.feedbacks.map((f) => f.submittedAt)).toEqual([
-      '2026-12-19T12:00:00.000Z',
-      '2026-12-19T11:00:00.000Z',
-      '2026-12-19T10:00:00.000Z',
-    ]);
-    expect(stats.followUp.feedbacks[2].participantId).toBe(sessions[0].participantId);
+      return createElement(AdminPage);
+    }
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim().startsWith(label))!;
+    const click = async (label: string) => act(async () => button(label).click());
+    try {
+      await act(async () => root.render(createElement(MemoryRouter, {
+        initialEntries: ['/research-admin'], future: { v7_startTransition: true, v7_relativeSplatPath: true },
+      }, createElement(Screen))));
+      expect(host.textContent).toContain('8 道主线大题');
+      expect(host.textContent).toContain('初始权限与再次授权');
+      await click('仅正式数据');
+      expect(host.textContent).toContain('当前范围内暂无数据');
+      await click('旧版题本');
+      expect(host.textContent).toContain(legacy.participantId);
+      expect(host.textContent).not.toContain('初始权限与再次授权');
+      await click('查看档案');
+      expect(host.textContent).toContain('?sessionId=v1-old&readonly=1 true');
+      await click('返回管理页');
+      expect(button('旧版题本').getAttribute('aria-pressed')).toBe('true');
+      expect(button('仅正式数据').getAttribute('aria-pressed')).toBe('true');
+      await click('JSON 备份');
+      expect(download).toHaveBeenCalledWith(expect.stringContaining('formal-v1-'), expect.objectContaining({
+        filter: 'formal', schemaVersion: 1, sessions: [legacy], responses: [{ ...oldRecord, schemaVersion: 1 }],
+      }));
+      await click('锁定');
+      expect(sessionStorage.getItem(STORAGE_KEYS.adminUnlocked)).toBeNull();
+      expect(host.querySelector('#admin-code')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      sessionStorage.removeItem(STORAGE_KEYS.adminUnlocked);
+      download.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -13,34 +13,12 @@ export interface StageLine {
   echo?: boolean;
 }
 
-/** 适合以“玩家说出口”的方式呈现的单选题（观点/方案选择类） */
-const ECHO_OPTION_QUESTIONS = ['Q01', 'Q04', 'Q05', 'Q07', 'Q15'];
-const ECHO_TRUST_QUESTIONS = ['Q08', 'Q11', 'Q12', 'Q14'];
-
-function buildPlayerEcho(questionId: string, answer: NonNullable<StoryContext['answers'][keyof StoryContext['answers']]>): string | null {
-  if (ECHO_OPTION_QUESTIONS.includes(questionId)) {
-    return answer.optionLabels[0] ?? null;
-  }
-  if (ECHO_TRUST_QUESTIONS.includes(questionId)) {
-    const label = answer.optionLabels[0];
-    return label ? `我的判断：${label}。` : null;
-  }
-  return null;
-}
-
-/**
- * 在答题后的反馈节点开头，把玩家刚才的选择以玩家对话气泡呈现。
- * 纯展示逻辑：只读取已保存的作答记录，不改变剧情、分支或调研数据。
- */
 export function getPlayerEcho(node: StoryNode, ctx: StoryContext): string | null {
   if (node.kind !== 'feedback') return null;
-  const index = STORY_NODES.findIndex((n) => n.id === node.id);
-  const prev = index > 0 ? STORY_NODES[index - 1] : null;
-  const questionId = prev?.questionId;
-  if (!questionId) return null;
-  const answer = ctx.answers[questionId];
-  if (!answer) return null;
-  return buildPlayerEcho(questionId, answer);
+  const prev = STORY_NODES[STORY_NODES.findIndex((n) => n.id === node.id) - 1];
+  const id = prev?.questionId;
+  if (!id || !['Q01', 'Q04', 'Q07', 'Q08'].includes(id)) return null;
+  return ctx.answers[id]?.optionLabels.join('、') || null;
 }
 
 /** 当前节点要在舞台上依次呈现的台词（反馈节点会在开头追加玩家气泡） */

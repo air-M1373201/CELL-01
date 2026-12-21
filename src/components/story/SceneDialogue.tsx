@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { HoloButton } from '../ui/Holo';
-import { getPendingAutoCard } from '../../data/knowledge';
 import { CharacterStage } from '../characters/CharacterStage';
 import { BUBBLE_SPEAKER_META, type BubbleSpeaker } from '../characters/SpeechBubble';
 import { CHARACTER_ASSETS } from '../characters/assets';
@@ -12,7 +11,7 @@ import {
   type StageLine,
 } from './stageScript';
 import type { StageCharacter } from '../characters/placements';
-import type { KnowledgeId, StoryContext, StoryNode } from '../../game/types';
+import type { StoryContext, StoryNode } from '../../game/types';
 
 /** 同角色连续台词合并为一段；系统通知单独成组 */
 type DialogueBlock =
@@ -20,7 +19,6 @@ type DialogueBlock =
   | { kind: 'system'; texts: string[]; alert: boolean };
 
 const BLOCK_STAGGER_MS = 140;
-const AUTO_CARD_DELAY_MS = 380;
 
 function groupStageLines(lines: StageLine[]): DialogueBlock[] {
   const blocks: DialogueBlock[] = [];
@@ -50,12 +48,9 @@ export interface SceneDialogueProps {
   ctx: StoryContext;
   typewriterEnabled: boolean;
   reducedMotion: boolean;
-  onOpenAutoCard: (id: KnowledgeId) => void;
   onAdvance: () => void;
   onRevealDecision: () => void;
   advancing: boolean;
-  /** 自动科普卡片弹窗当前是否处于打开状态 */
-  autoCardOpen?: boolean;
 }
 
 /**
@@ -67,11 +62,9 @@ export function SceneDialogue({
   ctx,
   typewriterEnabled,
   reducedMotion,
-  onOpenAutoCard,
   onAdvance,
   onRevealDecision,
   advancing,
-  autoCardOpen = false,
 }: SceneDialogueProps): JSX.Element {
   const lines = useMemo(() => getStageLines(node, ctx), [node.id]);
   const blocks = useMemo(() => groupStageLines(lines), [lines]);
@@ -103,27 +96,6 @@ export function SceneDialogue({
     if (el) el.scrollTop = el.scrollHeight;
   }, [shownCount, node.id]);
 
-  // 自动科普卡片：整段对话呈现后自动弹出一次（无需点击触发，也不可跳过，仅正常关闭收起）
-  const pendingAutoCard = useMemo(() => {
-    const done = [
-      ...(ctx.session.cardsSeen ?? []),
-      ...(ctx.session.cardsOpened ?? []),
-      ...(ctx.session.cardsSkipped ?? []),
-    ];
-    return getPendingAutoCard(node.id, done);
-  }, [node.id, ctx.session.cardsSeen, ctx.session.cardsOpened, ctx.session.cardsSkipped]);
-  const autoCardFiredRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!pendingAutoCard || autoCardOpen || !allShown) return;
-    const key = `${node.id}:${pendingAutoCard.id}`;
-    if (autoCardFiredRef.current === key) return;
-    const timer = window.setTimeout(() => {
-      if (autoCardFiredRef.current === key) return;
-      autoCardFiredRef.current = key;
-      onOpenAutoCard(pendingAutoCard.id);
-    }, reducedMotion ? 0 : AUTO_CARD_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [pendingAutoCard, autoCardOpen, allShown, node.id, onOpenAutoCard, reducedMotion]);
 
   const isFeedback = node.kind === 'feedback';
   const isNarrative = node.kind === 'narrative';
@@ -132,7 +104,6 @@ export function SceneDialogue({
   const showAdvance = isFeedback || isNarrative;
   const showReveal = !showAdvance && isDecisionKind && Boolean(revealLabel);
   const hasAlert = blocks.some((b) => b.alert);
-  const actionsLocked = Boolean(pendingAutoCard) || autoCardOpen;
 
   const shownBlocks = blocks.slice(0, shownCount);
   const lastBlock = shownBlocks[shownBlocks.length - 1];
@@ -184,10 +155,6 @@ export function SceneDialogue({
             <span className="min-w-0 flex-1 truncate text-[11px] leading-relaxed tracking-[0.04em] text-frost/45">
               {!allShown
                 ? '正在呈现对话…'
-                : autoCardOpen
-                  ? '科普卡片已打开，关闭后回到当前剧情'
-                  : pendingAutoCard
-                    ? '科普卡片即将弹出…'
                     : isDecisionKind
                       ? '阅读以上内容后，点击右侧按钮开始作答'
                       : ''}
@@ -199,7 +166,7 @@ export function SceneDialogue({
                   variant={hasAlert && lastBlock?.alert ? 'danger' : 'primary'}
                   iconRight="arrow-right"
                   loading={advancing}
-                  disabled={!allShown || actionsLocked}
+                  disabled={!allShown}
                   onClick={onAdvance}
                   data-testid="dialogue-primary"
                 >
@@ -211,7 +178,7 @@ export function SceneDialogue({
                   size="sm"
                   variant="primary"
                   iconRight="arrow-right"
-                  disabled={!allShown || actionsLocked}
+                  disabled={!allShown}
                   onClick={onRevealDecision}
                   data-testid="dialogue-primary"
                 >

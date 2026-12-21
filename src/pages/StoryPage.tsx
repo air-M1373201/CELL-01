@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
-import { MAIN_QUESTIONS } from '../data/questions';
-import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, getUnlockedCardIds } from '../data/knowledge';
-import { COMPLETE_NODE_ID, getStoryNode } from '../data/story';
+import { SyncStatus } from '../components/ui/SyncStatus';
+import { KNOWLEDGE_CARDS, getUnlockedCardIds } from '../data/knowledge';
+import { COMPLETE_NODE_ID, completedQuestions, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
 import { SceneDialogue } from '../components/story/SceneDialogue';
@@ -16,29 +16,16 @@ import type { StageCharacter } from '../components/characters/placements';
 import {
   ChapterIntro,
   ExitConfirm,
-  KnowledgeAutoCard,
   ScienceBoxModal,
   StoryMenu,
 } from '../components/story/StoryOverlays';
 import { InteractionSwitch } from '../components/interactions/InteractionSwitch';
-import { PublishPreviewStrip } from '../components/interactions/PublishPreviewStrip';
 import { ConsentPanel } from '../components/interactions/InteractionsCh1';
 import { Icon } from '../components/ui/Icon';
 import { HoloButton, HoloPanel } from '../components/ui/Holo';
 import { useSfx } from '../hooks/useSfx';
 import { playSfx } from '../services/sound';
 import type { ChapterDef, ChapterId, GameSettings, KnowledgeId } from '../game/types';
-
-interface CardFlyerState {
-  id: number;
-  code: string;
-  title: string;
-  isResearch: boolean;
-  from: { left: number; top: number; width: number };
-  to: { x: number; y: number };
-}
-
-const FLYER_HEIGHT = 52;
 
 export default function StoryPage(): JSX.Element {
   const navigate = useNavigate();
@@ -47,24 +34,19 @@ export default function StoryPage(): JSX.Element {
   const preview = useGameStore((s) => s.preview);
   const settings = useGameStore((s) => s.settings);
   const advance = useGameStore((s) => s.advance);
-  const markCardShown = useGameStore((s) => s.markCardShown);
+  const revealDecision = useGameStore((s) => s.revealDecision);
+  const saveError = useGameStore((s) => s.error);
   const markCardOpened = useGameStore((s) => s.markCardOpened);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const sfx = useSfx();
 
   const [scienceBoxOpen, setScienceBoxOpen] = useState(false);
   const [scienceBoxFocus, setScienceBoxFocus] = useState<KnowledgeId | null>(null);
-  const [autoCardId, setAutoCardId] = useState<KnowledgeId | null>(null);
-  const [autoCardBusy, setAutoCardBusy] = useState(false);
-  const [flyer, setFlyer] = useState<CardFlyerState | null>(null);
   const [boxPulse, setBoxPulse] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
   const [advancing, setAdvancing] = useState(false);
-  // 剧情阶段：先一次性呈现完整对话（story），再由主按钮进入决策面板（decision）。
-  // 以节点 id 记录，节点切换后自动回到剧情阶段。
-  const [decisionNodeId, setDecisionNodeId] = useState<string | null>(null);
   const lastChapterRef = useRef<ChapterId | null>(null);
 
   const finished = session?.status === 'completed';
@@ -76,18 +58,12 @@ export default function StoryPage(): JSX.Element {
   const stageLines = useMemo(() => (node && ctx ? getStageLines(node, ctx) : null), [node?.id]);
   const cast = useMemo<StageCharacter[]>(() => (stageLines ? getSceneCast(stageLines) : ['player']), [stageLines]);
 
-  // 科普箱解锁状态：来自已保存的会话（刷新/断点续玩后保留），自由查阅卡（K04）始终可用
-  const unlockedIds = useMemo(
-    () =>
-      getUnlockedCardIds(
-        new Set<KnowledgeId>([
-          ...(session?.cardsSeen ?? []),
-          ...(session?.cardsOpened ?? []),
-          ...(session?.cardsSkipped ?? []),
-        ]),
-      ),
-    [session?.cardsSeen, session?.cardsOpened, session?.cardsSkipped],
-  );
+  const unlockedIds = useMemo(() => getUnlockedCardIds(session?.answers), [session?.answers]);
+  const lastCount = useRef(unlockedIds.length);
+  useEffect(() => {
+    if (unlockedIds.length > lastCount.current && !settings.reducedMotion) setBoxPulse(true);
+    lastCount.current = unlockedIds.length;
+  }, [unlockedIds, settings.reducedMotion]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -131,57 +107,8 @@ export default function StoryPage(): JSX.Element {
     [],
   );
 
-  const handleOpenAutoCard = useCallback(
-    (id: KnowledgeId) => {
-      sfx('open');
-      setAutoCardId(id);
-      void markCardShown(id).catch((error) => {
-        console.error('[CELL-01] 记录科普卡片展示状态失败', error);
-      });
-    },
-    [markCardShown, sfx],
-  );
-
-  const handleAutoCardContinue = useCallback(async () => {
-    if (!autoCardId || autoCardBusy) return;
-    setAutoCardBusy(true);
-    const id = autoCardId;
-    const card = KNOWLEDGE_MAP[id];
-    const sourceEl = typeof document !== 'undefined' ? document.querySelector('[data-knowledge-auto]') : null;
-    const sourceRect = sourceEl?.getBoundingClientRect() ?? null;
-    const anchorEl = typeof document !== 'undefined' ? document.querySelector('[data-science-box-anchor]') : null;
-    const anchorRect = anchorEl?.getBoundingClientRect() ?? null;
-    try {
-      await markCardOpened(id);
-    } catch (error) {
-      console.error('[CELL-01] 记录科普卡片阅读状态失败', error);
-    } finally {
-      setAutoCardBusy(false);
-      setAutoCardId(null);
-      sfx('tap');
-      // 卡片缩小、移动并收回科普箱的简短动画（约 0.46s，不阻塞操作，不额外增加等待）
-      if (card && sourceRect && anchorRect && !settings.reducedMotion && sourceRect.width > 0) {
-        setFlyer({
-          id: Date.now(),
-          code: card.code,
-          title: card.title,
-          isResearch: card.category === 'research',
-          from: { left: sourceRect.left, top: sourceRect.top, width: sourceRect.width },
-          to: { x: anchorRect.left + anchorRect.width / 2, y: anchorRect.top + anchorRect.height / 2 },
-        });
-      } else {
-        setBoxPulse(true);
-      }
-    }
-  }, [autoCardId, autoCardBusy, markCardOpened, sfx, settings.reducedMotion]);
-
-  const finishFlyer = useCallback((flyerId: number) => {
-    setFlyer((cur) => (cur && cur.id === flyerId ? null : cur));
-    setBoxPulse(true);
-  }, []);
-
   const handleAdvance = useCallback(async () => {
-    if (advancing || autoCardId) return;
+    if (advancing) return;
     setAdvancing(true);
     const isFinal = node?.next === COMPLETE_NODE_ID;
     sfx(isFinal ? 'seal' : 'advance');
@@ -190,7 +117,7 @@ export default function StoryPage(): JSX.Element {
     } finally {
       setAdvancing(false);
     }
-  }, [advancing, autoCardId, node, advance, sfx]);
+  }, [advancing, node, advance, sfx]);
 
   const handleSettingsChange = (patch: Partial<GameSettings>) => {
     updateSettings(patch);
@@ -235,10 +162,11 @@ export default function StoryPage(): JSX.Element {
       : chapter.number != null
         ? `第 ${chapter.number} 章 · ${chapter.title}`
         : chapter.title;
-  const answered = MAIN_QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
+  const answered = completedQuestions(session.answers);
   const isAlert = node.cellState === 'alert';
   const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
-  const showDecision = canDecide && decisionNodeId === node.id;
+  const showDecision = canDecide && (session.decisionNodeId === node.id ||
+    (node.questionId === 'Q05' && !!session.answers.Q05) || node.questionId?.startsWith('Q06-'));
   const isExploreDecision = showDecision && node.kind === 'explore';
 
   return (
@@ -258,7 +186,7 @@ export default function StoryPage(): JSX.Element {
               {chapterLabel}
             </span>
             <span className="hidden min-w-0 truncate font-hud text-[12px] tracking-[0.1em] text-frost/40 md:inline">
-              {node.sceneLabel}
+              {node.sceneLabel}{ctx.direction ? ' · ' + ctx.direction.title : ''}
             </span>
           </div>
 
@@ -322,21 +250,26 @@ export default function StoryPage(): JSX.Element {
         </div>
       </header>
 
+      {saveError && <p role="alert" className="relative z-10 px-3 text-center text-sm text-alertx">
+        {saveError} 请再次点击刚才的操作以重试保存。
+      </p>}
+      <SyncStatus sessionId={session.id} />
+
       {isExploreDecision ? (
         /* 虚拟细胞探索：保留可交互的虚拟细胞模型 + 探索面板 */
         <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-3 overflow-y-auto scroll-thin px-3 pb-5 pt-1 sm:px-6 sm:pb-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
           <section className="relative h-[34dvh] min-h-[230px] max-h-[340px] w-full shrink-0 lg:h-full lg:min-h-0 lg:max-h-none">
-            <SceneStage session={session} node={node} preview={preview} />
+            <SceneStage preview={preview} />
           </section>
           <section className="scroll-thin flex min-h-0 flex-col lg:overflow-y-auto lg:pb-2 lg:pr-1">
             <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
-              <InteractionSwitch node={node} />
+              <InteractionSwitch key={node.id} node={node} openCard={openScienceBox} />
             </div>
           </section>
         </main>
       ) : showDecision ? (
         /* 答题阶段：角色立绘缩小退到场景一侧/上方，为题目与选项留出空间 */
-        <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col overflow-y-auto scroll-thin lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
+        <main key={node.questionId === 'Q05' && session.answers.Q05 ? 'report' : node.id} className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col overflow-y-auto scroll-thin lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,460px)] lg:gap-6 lg:overflow-hidden lg:px-8 lg:pb-5 xl:grid-cols-[minmax(0,1fr)_minmax(430px,480px)]">
           <section
             aria-hidden="true"
             className="relative h-[19dvh] min-h-[150px] max-h-[210px] w-full shrink-0 overflow-hidden lg:h-full lg:min-h-0 lg:max-h-none"
@@ -349,8 +282,8 @@ export default function StoryPage(): JSX.Element {
               <ConsentPanel />
             ) : (
               <div className="vn-surface px-4 py-4 sm:px-5 sm:py-5">
-                {node.questionId === 'Q07' && <PublishPreviewStrip choice={preview.publishState ?? null} />}
-                <InteractionSwitch node={node} />
+
+                <InteractionSwitch key={node.id} node={node} openCard={openScienceBox} />
               </div>
             )}
           </section>
@@ -363,15 +296,12 @@ export default function StoryPage(): JSX.Element {
             ctx={ctx}
             typewriterEnabled={settings.typewriter}
             reducedMotion={settings.reducedMotion}
-            onOpenAutoCard={handleOpenAutoCard}
             onAdvance={() => void handleAdvance()}
             onRevealDecision={() => {
-              if (autoCardId) return;
               sfx('tap');
-              setDecisionNodeId(node.id);
+              void revealDecision();
             }}
             advancing={advancing}
-            autoCardOpen={Boolean(autoCardId)}
           />
         </main>
       )}
@@ -395,55 +325,21 @@ export default function StoryPage(): JSX.Element {
         }}
         focusId={scienceBoxFocus}
         unlockedIds={unlockedIds}
+        onRead={markCardOpened}
         direction={ctx.direction}
-      />
-      <KnowledgeAutoCard
-        cardId={autoCardId}
-        direction={ctx.direction}
-        onContinue={() => void handleAutoCardContinue()}
-        continuing={autoCardBusy}
       />
       <ExitConfirm
         open={exitOpen}
         onClose={() => setExitOpen(false)}
         onConfirm={() => {
           setExitOpen(false);
+          if (saveError) return;
           sfx('close');
           navigate('/');
         }}
       />
 
-      {/* 科普卡片收回科普箱动画：卡片缩小、移动到科普箱入口并淡出 */}
-      <AnimatePresence>
-        {flyer && (
-          <motion.div
-            key={flyer.id}
-            data-card-flyer={flyer.code}
-            aria-hidden="true"
-            className="pointer-events-none fixed z-[95] overflow-hidden rounded-lg border border-cyanx/50 bg-ink/95 px-2.5 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.55)] backdrop-blur-sm"
-            style={{ left: flyer.from.left, top: flyer.from.top, width: flyer.from.width, height: FLYER_HEIGHT }}
-            initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-            animate={{
-              x: flyer.to.x - (flyer.from.left + flyer.from.width / 2),
-              y: flyer.to.y - (flyer.from.top + FLYER_HEIGHT / 2),
-              scale: 0.08,
-              opacity: 0,
-            }}
-            transition={{ duration: 0.46, ease: [0.22, 0.8, 0.3, 1] }}
-            onAnimationComplete={() => finishFlyer(flyer.id)}
-          >
-            <div className="flex items-center gap-1.5">
-              <span className={`hud-number text-[10px] ${flyer.isResearch ? 'text-violetx' : 'text-cyanx'}`}>
-                {flyer.code}
-              </span>
-              <span className="truncate text-[11px] font-medium text-frost/90">{flyer.title}</span>
-            </div>
-            <div
-              className={`mt-1.5 h-[3px] w-full rounded-full ${flyer.isResearch ? 'bg-violetx/70' : 'bg-cyanx/70'}`}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+
 
       <AnimatePresence>
         {intro && (

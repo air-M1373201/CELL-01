@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Icon } from './Icon';
@@ -138,10 +138,26 @@ export function Modal({
   alert?: boolean;
   hideClose?: boolean;
 }): JSX.Element | null {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
+    const origin = document.activeElement;
+    const focusables = () => Array.from(panel.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+    ) ?? []);
+    (focusables()[0] ?? panel.current)?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !hideClose) onClose();
+      if (event.key === 'Escape' && !hideClose) close.current();
+      if (event.key !== 'Tab') return;
+      const buttons = focusables();
+      const first = buttons[0] ?? panel.current;
+      const last = buttons.at(-1) ?? panel.current;
+      if (!panel.current?.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -149,8 +165,9 @@ export function Modal({
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
+      if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
     };
-  }, [open, onClose, hideClose]);
+  }, [open, hideClose]);
 
   if (typeof document === 'undefined') return null;
 
@@ -175,6 +192,8 @@ export function Modal({
             aria-hidden="true"
           />
           <motion.div
+            ref={panel}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={title}

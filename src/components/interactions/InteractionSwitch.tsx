@@ -1,48 +1,24 @@
-import type { StoryNode } from '../../game/types';
-import {
-  ConsentPanel,
-  InvitationsChoice,
-  OrganelleExplorer,
-  ProtocolChoice,
-  UpgradeConsole,
-} from './InteractionsCh1';
-import {
-  IncidentChoice,
-  PublishChoice,
-  ReauthorizeConsole,
-  ReportPriorityPicker,
-  SafeguardPlanner,
-  TrustCalibrator,
-} from './InteractionsCh2';
+import type { StoryNode, KnowledgeId } from '../../game/types';
+import { InvitationsChoice, UpgradeConsole, ProtocolChoice, OrganelleExplorer } from './InteractionsCh1';
+import { MultipleChoice, SingleChoice, Report } from './InteractionsCh2';
 
-export function InteractionSwitch({ node }: { node: StoryNode }): JSX.Element | null {
-  if (node.kind === 'prologue') return <ConsentPanel />;
-  if (node.id === 'ch3_explore') return <OrganelleExplorer />;
-  if (node.kind !== 'interaction' || !node.questionId) return null;
-
-  switch (node.questionId) {
-    case 'Q01':
-      return <InvitationsChoice />;
-    case 'Q02':
-      return <UpgradeConsole />;
+export function InteractionSwitch({ node, openCard }: {
+  node: StoryNode;
+  openCard: (id: KnowledgeId) => void;
+}) {
+  if (node.kind === 'explore') return <OrganelleExplorer />;
+  const id = node.questionId;
+  switch (id) {
+    case 'Q01': return <InvitationsChoice />;
+    case 'Q02': return <UpgradeConsole />;
+    case 'Q03-1': return <ProtocolChoice />;
     case 'Q04':
-      return <ProtocolChoice />;
-    case 'Q05':
-      return <IncidentChoice />;
-    case 'Q06':
-      return <ReportPriorityPicker />;
-    case 'Q07':
-      return <PublishChoice />;
-    case 'Q08':
-    case 'Q11':
-    case 'Q12':
-    case 'Q14':
-      return <TrustCalibrator key={node.questionId} questionId={node.questionId} />;
-    case 'Q15':
-      return <ReauthorizeConsole />;
-    case 'Q16':
-      return <SafeguardPlanner />;
-    default:
-      return null;
+    case 'Q08': return <MultipleChoice key={id} id={id} />;
+    case 'Q05': return <Report openCard={openCard} />;
+    case 'Q06-1':
+    case 'Q06-2':
+    case 'Q06-3':
+    case 'Q07': return <SingleChoice key={id} id={id} />;
+    default: return null;
   }
 }

@@ -1,295 +1,232 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   computeTotalElapsed,
   createAnswerForQuestion,
+  createOptionOrders,
   createResponseRecord,
-  sanitizePermissionSet,
+  type AnswerPayload,
 } from '../game/recordBuilder';
-import type { BranchState, ProtocolOptionId, QuestionId } from '../game/types';
-import { getInitialPermissions, getQ06PresentationOrder } from '../game/branching';
+import { getQuestion } from '../data/questions';
+import type { BranchState, GameSession, QuestionId } from '../game/types';
 
-const SESSION_ID = 'S-TEST';
 const AT = '2026-11-27T08:00:00.000Z';
+const session: GameSession = {
+  id: 'SES-1', participantId: 'P-1', schemaVersion: 2, isDemo: false, consent: true,
+  createdAt: AT, updatedAt: AT, startedAt: AT, completedAt: null, status: 'in_progress',
+  currentNodeId: 'ch1_q01', nodeEnteredAt: Date.parse(AT), answers: {}, branch: {},
+};
 
-function branch(overrides: Partial<BranchState> = {}): BranchState {
-  return { ...overrides };
-}
-
-function build(
-  questionId: QuestionId,
-  payload: Parameters<typeof createAnswerForQuestion>[0]['payload'],
-  branchBefore: BranchState = branch(),
-) {
+function build(questionId: QuestionId, payload: AnswerPayload, branchBefore: BranchState = {}, presentationOrder?: string[]) {
   return createAnswerForQuestion({
-    sessionId: SESSION_ID,
-    questionId,
-    payload,
-    branchBefore,
-    answeredAt: AT,
-    responseTimeMs: 1234.6,
+    sessionId: session.id, questionId, payload, branchBefore,
+    answeredAt: AT, responseTimeMs: 1234.6, presentationOrder,
   });
 }
 
-describe('作答校验与记录生成', () => {
-  it('Q01：合法选项写入方向分支，非法选项报错', () => {
-    const res = build('Q01', { optionIds: ['B'] });
-    expect(res.answer.optionIds).toEqual(['B']);
-    expect(res.answer.optionLabels[0]).toContain('药物研发');
-    expect(res.branchAfter.directionId).toBe('drug');
-    expect(res.branchAfter.directionAssignedBySystem).toBe(false);
-    expect(res.answer.answerData).toMatchObject({ requestedOptionId: 'B', assignedDirection: 'drug', assignedBySystem: false });
-    expect(() => build('Q01', { optionIds: ['Z'] })).toThrow('请选择一个研究方向。');
-    expect(() => build('Q01', {})).toThrow('请选择一个研究方向。');
+function allocation(points: unknown) {
+  return build('Q02', { answerData: { allocation: points } }).answer;
+}
 
-    // 已删除的“系统随机分配”选项 E 不再被接受
-    expect(() => build('Q01', { optionIds: ['E'] })).toThrow('请选择一个研究方向。');
+describe('Version 2 response validation', () => {
+  it('maps the four invitations explicitly and rejects the retired random assignment', () => {
+    const result = build('Q01', { optionIds: ['B'] });
+    expect(result.answer.optionIds).toEqual(['B']);
+    expect(result.answer.optionLabels).toEqual(['农业与食品']);
+    expect(result.branchAfter).toEqual({ directionId: 'agriculture' });
+    expect(result.answer.answerData).toEqual({ assignedDirection: 'agriculture' });
+    expect(() => build('Q01', { optionIds: ['E'] })).toThrow();
   });
 
-  it('Q02：必须分配完 6 个升级点，记录投入区域与最高区域', () => {
-    const ok = build('Q02', {
-      answerData: { allocation: { efficiency: 0, reliability: 3, discovery: 0, transparency: 3, usability: 0 } },
+  it.each(['Q01', 'Q03-1', 'Q03-2', 'Q05', 'Q06-1', 'Q06-2', 'Q06-3', 'Q07'] as const)(
+    '%s only accepts one known selection', id => {
+      const valid = getQuestion(id).options.map(o => o.id);
+      for (const optionIds of [[], ['unknown'], [valid[0], valid[1]], [valid[0], valid[0]]]) {
+        expect(() => build(id, { optionIds })).toThrow();
+      }
+      expect(() => build(id, { skipped: true })).toThrow();
+    },
+  );
+
+  it('allows concentrated points, preserves zeros, and returns every top area in catalog order', () => {
+    const one = allocation({ improvement: 4 });
+    expect(one.optionIds).toEqual(['improvement']);
+    expect(one.optionLabels).toEqual(['自我改进能力']);
+    expect(one.answerData).toEqual({
+      allocation: { efficiency: 0, reliability: 0, discovery: 0, transparency: 0, improvement: 4 },
+      topAreas: ['improvement'], totalPoints: 4,
     });
-    expect(ok.answer.optionIds).toEqual(['reliability', 'transparency']);
-    expect(ok.answer.answerData).toMatchObject({
-      totalPoints: 6,
-      topAreas: ['reliability', 'transparency'],
+    const pair = allocation({ transparency: 2, reliability: 2 });
+    expect(pair.optionLabels).toEqual(['预测可靠性', '信息透明度']);
+    expect(pair.answerData.topAreas).toEqual(['reliability', 'transparency']);
+    const four = allocation({ efficiency: 1, discovery: 1, transparency: 1, improvement: 1 });
+    expect(four.answerData.topAreas).toEqual(['efficiency', 'discovery', 'transparency', 'improvement']);
+    const split = allocation({ reliability: 2, discovery: 1, improvement: 1 });
+    expect(split.optionIds).toEqual(['reliability', 'discovery', 'improvement']);
+    expect(split.answerData.topAreas).toEqual(['reliability']);
+  });
+
+  it('rejects incorrect totals, legacy capabilities and malformed point values', () => {
+    for (const bad of [undefined, null, [], 4, {}, { efficiency: 3 }, { efficiency: 4, discovery: 1 },
+      { efficiency: 4, usability: 0 }, { efficiency: -1, discovery: 4, transparency: 1 },
+      { efficiency: 0.5, reliability: 3.5 }, { discovery: '4' }, { discovery: NaN }, { discovery: Infinity }]) {
+      expect(() => allocation(bad)).toThrow();
+    }
+  });
+
+  it('preserves separate ideal, actual, and future authorizations and ignores obsolete permission overrides', () => {
+    const before: BranchState = { directionId: 'environment' };
+    const ideal = build('Q03-1', { optionIds: ['D'] }, before);
+    const initial = build('Q03-2', { optionIds: ['A'] }, ideal.branchAfter);
+    const next = build('Q07', {
+      optionIds: ['C'], answerData: { finalPermissions: { plan: false }, originalProtocol: 'B' },
+    }, initial.branchAfter);
+    expect(before).toEqual({ directionId: 'environment' });
+    expect(ideal.branchAfter).toEqual({ ...before, idealProtocol: 'D' });
+    expect(initial.branchAfter).toEqual({ ...before, idealProtocol: 'D', initialProtocol: 'A' });
+    expect(next.branchAfter).toEqual({ ...initial.branchAfter, reauthChoice: 'C' });
+    expect(next.answer.answerData).toEqual({ choice: 'C', originalProtocol: 'A' });
+    expect(next.answer.optionLabels).toEqual(['规划授权']);
+    expect(() => build('Q07', { optionIds: ['E'] })).toThrow();
+  });
+
+  it('permits one or two concerns, with G exclusive regardless of its position', () => {
+    for (const optionIds of [['A'], ['F', 'D'], ['G']]) {
+      const { answer, branchAfter } = build('Q04', { optionIds });
+      expect(answer.optionIds).toEqual(optionIds);
+      expect(branchAfter).toEqual({});
+    }
+    for (const optionIds of [[], ['G', 'A'], ['A', 'G'], ['D', 'D'], ['A', 'B', 'C'], ['H']]) {
+      expect(() => build('Q04', { optionIds })).toThrow();
+    }
+  });
+
+  it.each(['A', 'B', 'C', 'D'])('answers %s first and keeps each other report item exactly once', id => {
+    const { answer, branchAfter } = build('Q05', {
+      optionIds: [id], answerData: { presentationOrder: ['X'] },
     });
-    expect(ok.answer.optionLabels[0]).toContain('预测可靠性');
-
-    const sumBad = { efficiency: 1, reliability: 1, discovery: 1, transparency: 1, usability: 1 };
-    expect(() => build('Q02', { answerData: { allocation: sumBad } })).toThrow('需要分配完 6 个升级点。');
-    expect(() =>
-      build('Q02', { answerData: { allocation: { ...sumBad, usability: 3 } } }),
-    ).toThrow('需要分配完 6 个升级点。');
-    expect(() =>
-      build('Q02', { answerData: { allocation: { efficiency: 6, reliability: 0, discovery: 0, transparency: 0, usability: 0.5 } } }),
-    ).toThrow('升级点必须是非负整数。');
-    expect(() =>
-      build('Q02', { answerData: { allocation: { efficiency: -1, reliability: 7, discovery: 0, transparency: 0, usability: 0 } } }),
-    ).toThrow('升级点必须是非负整数。');
-    expect(() => build('Q02', { answerData: {} })).toThrow('需要分配完 6 个升级点。');
+    expect(answer.optionIds).toEqual([id]);
+    expect(answer.answerData.presentationOrder).toEqual([id, ...['A', 'B', 'C', 'D'].filter(x => x !== id)]);
+    expect(answer.answerText).toBe('');
+    expect(answer.skipped).toBe(false);
+    expect(branchAfter).toEqual({});
   });
 
-  it('Q04/Q05/Q07：单选项写入与校验', () => {
-    const q04 = build('Q04', { optionIds: ['C'] });
-    expect(q04.branchAfter.initialProtocol).toBe('C');
-    expect(q04.branchAfter.initialPermissions).toEqual({ routine: true, hypothesis: true, plan: true });
-    expect(q04.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: true });
-    expect(q04.branchAfter.collaborationMode).toBeUndefined();
-    expect(q04.answer.answerData).toMatchObject({ protocol: 'C', effectiveLabel: '范围授权' });
-    expect(() => build('Q04', { optionIds: ['E'] })).toThrow('请选择一种权限协议。');
-    // 已下线的旧协议 D 不再被接受
-    expect(() => build('Q04', { optionIds: ['D'] })).toThrow('请选择一种权限协议。');
-
-    const q05 = build('Q05', { optionIds: ['D'] });
-    expect(q05.answer.optionIds).toEqual(['D']);
-    expect(q05.branchAfter.publishChoice).toBeUndefined();
-    expect(() => build('Q05', { optionIds: ['T'] })).toThrow('请选择处理方案。');
-
-    const q07 = build('Q07', { optionIds: ['B'] });
-    expect(q07.branchAfter.publishChoice).toBe('B');
-    expect(q07.answer.answerData).toMatchObject({ optionId: 'B', statusLabel: '仅团队内部' });
-    expect(() => build('Q07', { optionIds: [] })).toThrow('请选择处理方案。');
-  });
-
-  it('Q06：必须恰好选择两项，记录选择、呈现顺序与提交信息', () => {
-    expect(() => build('Q06', { optionIds: [] })).toThrow('请选择你最关注的两项信息。');
-    expect(() => build('Q06', { optionIds: ['basis'] })).toThrow('请选择你最关注的两项信息。');
-    expect(() => build('Q06', { optionIds: ['basis', 'process', 'limitations'] })).toThrow('请选择你最关注的两项信息。');
-    expect(() => build('Q06', { optionIds: ['basis', 'basis'] })).toThrow('请选择你最关注的两项信息。');
-    expect(() => build('Q06', { optionIds: ['basis', 'nope'] })).toThrow('请选择你最关注的两项信息。');
-    expect(() => build('Q06', {})).toThrow('请选择你最关注的两项信息。');
-
-    const ok = build('Q06', { optionIds: ['validation', 'basis'] });
-    expect(ok.answer.optionIds).toEqual(['validation', 'basis']);
-    expect(ok.answer.skipped).toBe(false);
-    expect(ok.answer.answerText).toBe('');
-    expect(ok.answer.answerData).toEqual({
-      selected: ['validation', 'basis'],
-      presentationOrder: getQ06PresentationOrder(),
-      submitted: true,
-      submittedAt: AT,
+  it.each([
+    ['Q06-1', 'validated'], ['Q06-2', 'deviation'], ['Q06-3', 'adjusted'],
+  ] as const)('scores %s from 1 to 5 and keeps T6 explicitly unscored', (questionId, stage) => {
+    const labels = ['完全没有信心', '不太有信心', '一般', '比较有信心', '非常有信心', '信息不足，无法判断'];
+    labels.forEach((trustLabel, index) => {
+      const trustScore = index === 5 ? null : index + 1;
+      const result = build(questionId, { optionIds: ['T' + (index + 1)], answerData: { trustScore: 99 } });
+      expect(result.trustScore).toBe(trustScore);
+      expect(result.answer.optionLabels).toEqual([trustLabel]);
+      expect(result.answer.answerData).toEqual({ trustScore, trustLabel, stage });
+      expect(result.answer.skipped).toBe(false);
+      expect(result.branchAfter).toEqual({});
     });
-    const order = ok.answer.answerData.presentationOrder as string[];
-    expect(order).toEqual(['basis', 'process', 'limitations', 'human_review', 'validation']);
-    expect([...order].sort()).toEqual(['basis', 'human_review', 'limitations', 'process', 'validation']);
-    expect(ok.answer.optionLabels).toEqual([
-      '这个结果在真实实验中得到证实了吗？',
-      '你是根据什么得出这个结果的？',
-    ]);
-    expect(ok.branchAfter).toEqual({});
+    expect(() => build(questionId, { optionIds: ['T7'] })).toThrow();
   });
 
-  it('Q08 / Q11 / Q12 / Q14：信任量表记分，T6 记空', () => {
-    const t5 = build('Q11', { optionIds: ['T5'] });
-    expect(t5.trustScore).toBe(4);
-    expect(t5.answer.answerData).toMatchObject({ trustScore: 4, trustLabel: '非常信任', stage: 'validated' });
-    expect(t5.answer.optionLabels).toEqual(['非常信任']);
-
-    const t6 = build('Q14', { optionIds: ['T6'] });
-    expect(t6.trustScore).toBeNull();
-    expect(t6.answer.answerData).toMatchObject({ trustScore: null, trustLabel: '信息不足，无法判断', stage: 'corrected' });
-
-    const t1 = build('Q08', { optionIds: ['T1'] });
-    expect(t1.trustScore).toBe(0);
-    expect(t1.answer.answerData.stage).toBe('initial');
-
-    expect(() => build('Q11', { optionIds: ['T7'] })).toThrow('请选择你的信任判断。');
-    expect(() => build('Q12', { optionIds: [] })).toThrow('请选择你的信任判断。');
+  it('requires two distinct safeguards, including the option to trace errors, without assigning ranks', () => {
+    const { answer } = build('Q08', { optionIds: ['G', 'A'] });
+    expect(answer.optionIds).toEqual(['G', 'A']);
+    expect(answer.optionLabels).toEqual(['错误追踪与修正', '独立验证']);
+    expect(answer.answerData).not.toHaveProperty('selectionOrder');
+    for (const optionIds of [[], ['A'], ['A', 'A'], ['A', 'H'], ['A', 'B', 'C'], ['G', 'A', 'A']]) {
+      expect(() => build('Q08', { optionIds })).toThrow();
+    }
   });
 
-  it('Q15：预设调整与手动微调，已删除的等待建议选项 E 报错', () => {
-    const initC = branch({ initialProtocol: 'C', initialPermissions: getInitialPermissions('C') });
-    const tighten = build('Q15', { optionIds: ['B'] }, initC);
-    expect(tighten.branchAfter.reauthChoice).toBe('B');
-    expect(tighten.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect(tighten.answer.answerData).toMatchObject({
-      choice: 'B',
-      originalProtocol: 'C',
-      permissionsModifiedByUser: false,
+  it('trims an optional letter, enforces the 500 character limit, and discards skipped text', () => {
+    const skip = build('Q09', { skipped: true, answerText: '不要保留这段内容' }).answer;
+    expect(skip).toMatchObject({
+      optionIds: ['SKIP'], optionLabels: ['跳过（选填）'], skipped: true, answerText: '',
+      answerData: { length: 0, skipped: true },
     });
-    expect('pendingAdvice' in tighten.answer.answerData).toBe(false);
-
-    const custom = { routine: true, hypothesis: false, plan: false };
-    const modified = build('Q15', { optionIds: ['C'], answerData: { finalPermissions: custom } }, initC);
-    expect(modified.branchAfter.finalPermissions).toEqual(custom);
-    expect(modified.answer.answerData.permissionsModifiedByUser).toBe(true);
-
-    const bogus = build('Q15', { optionIds: ['B'], answerData: { finalPermissions: { routine: 'yes' } } }, initC);
-    expect(bogus.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect(bogus.answer.answerData.permissionsModifiedByUser).toBe(false);
-
-    // 选项 D：暂停方案调整权限
-    const pause = build('Q15', { optionIds: ['D'] }, initC);
-    expect(pause.branchAfter.reauthChoice).toBe('D');
-    expect(pause.answer.optionLabels).toEqual(['暂停AI自主调整虚拟研究方案的权限。']);
-    expect(pause.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: false });
-    expect('pendingAdvice' in pause.answer.answerData).toBe(false);
-
-    expect(() => build('Q15', { optionIds: ['E'] }, initC)).toThrow('请选择一种权限调整方案。');
-    // 未设置初始协议时回退为 A
-    const fallback = build('Q15', { optionIds: ['A'] });
-    expect(fallback.answer.answerData.originalProtocol).toBe('A');
-    expect(fallback.branchAfter.finalPermissions).toEqual({ routine: false, hypothesis: false, plan: false });
-    expect(() => build('Q15', { optionIds: ['F'] })).toThrow('请选择一种权限调整方案。');
-  });
-
-  it('Q16：必须恰好选择三项并保留顺序', () => {
-    const ok = build('Q16', { optionIds: ['G', 'A', 'D', 'A', 'bad'] });
-    expect(ok.answer.optionIds).toEqual(['G', 'A', 'D']);
-    expect(ok.answer.answerData).toMatchObject({ selectionOrder: ['G', 'A', 'D'], targetCount: 3 });
-    expect(ok.answer.optionLabels[0]).toBe('技术公平性与公众可及性保障。');
-    expect(() => build('Q16', { optionIds: ['A', 'B'] })).toThrow('请选择恰好三项保障机制。');
-    expect(() => build('Q16', { optionIds: ['A', 'B', 'C', 'D'] })).toThrow('请选择恰好三项保障机制。');
-    expect(() => build('Q16', { optionIds: ['A', 'A', 'B'] })).toThrow('请选择恰好三项保障机制。');
-    // 已下线的旧选项 H 不再被接受
-    expect(() => build('Q16', { optionIds: ['A', 'B', 'H'] })).toThrow('请选择恰好三项保障机制。');
-  });
-
-  it('Q17：开放题可跳过，文本去空格并限制 500 字', () => {
-    const skip = build('Q17', { skipped: true });
-    expect(skip.answer.optionIds).toEqual(['SKIP']);
-    expect(skip.answer.optionLabels).toEqual(['跳过（选填）']);
-    expect(skip.answer.skipped).toBe(true);
-    expect(skip.answer.answerText).toBe('');
-
-    const text = build('Q17', { answerText: '  保持诚实与谨慎。  ' });
-    expect(text.answer.optionIds).toEqual(['OPEN']);
-    expect(text.answer.optionLabels).toEqual(['开放式回答']);
-    expect(text.answer.answerText).toBe('保持诚实与谨慎。');
-    expect(text.answer.skipped).toBe(false);
-    expect(text.answer.answerData).toEqual({ length: 8, skipped: false });
-
-    expect(() => build('Q17', { answerText: '   ' })).toThrow('请写下你的建议，或选择跳过。');
-    expect(() => build('Q17', { answerText: '字'.repeat(501) })).toThrow('建议内容请控制在 500 字以内。');
-    expect(build('Q17', { answerText: '字'.repeat(500) }).answer.answerData).toMatchObject({ length: 500 });
-  });
-
-  it('非 Q17 忽略 skipped，responseTimeMs 取整且非负', () => {
-    const res = build('Q05', { optionIds: ['A'], skipped: true });
-    expect(res.answer.skipped).toBe(false);
-    expect(res.answer.responseTimeMs).toBe(1235);
-    const zero = createAnswerForQuestion({
-      sessionId: SESSION_ID,
-      questionId: 'Q05',
-      payload: { optionIds: ['A'] },
-      branchBefore: branch(),
-      answeredAt: AT,
-      responseTimeMs: -50,
+    const text = build('Q09', { answerText: '  保持诚实与谨慎。  ' }).answer;
+    expect(text).toMatchObject({
+      optionIds: ['OPEN'], optionLabels: ['开放式回答'], skipped: false, answerText: '保持诚实与谨慎。',
+      answerData: { length: 8, skipped: false },
     });
-    expect(zero.answer.responseTimeMs).toBe(0);
-  });
-
-  it('sanitizePermissionSet 仅接受三个布尔字段', () => {
-    expect(sanitizePermissionSet({ routine: true, hypothesis: false, plan: true })).toEqual({
-      routine: true,
-      hypothesis: false,
-      plan: true,
-    });
-    expect(sanitizePermissionSet(null)).toBeNull();
-    expect(sanitizePermissionSet('x')).toBeNull();
-    expect(sanitizePermissionSet({ routine: 1, hypothesis: false, plan: false })).toBeNull();
-    expect(sanitizePermissionSet({ routine: true, hypothesis: false })).toBeNull();
+    expect(() => build('Q09', { answerText: '   ' })).toThrow();
+    expect(() => build('Q09', { answerText: '字'.repeat(501) })).toThrow();
+    expect(build('Q09', { answerText: '字'.repeat(500) }).answer.answerData.length).toBe(500);
   });
 });
 
-describe('调研记录与用时', () => {
-  it('createResponseRecord 汇总题目、维度、分支与信任分', () => {
-    const session = {
-      id: 'SES-1',
-      participantId: 'P-1',
-      isDemo: false,
-    } as unknown as Parameters<typeof createResponseRecord>[0]['session'];
-    const q11 = build('Q11', { optionIds: ['T4'] });
-    const rec = createResponseRecord({
-      session,
-      questionId: 'Q11',
-      answer: q11.answer,
-      branch: { directionId: 'disease', initialProtocol: 'B', collaborationMode: 'assistant' } as BranchState,
-      totalElapsedMs: 12345.4,
+describe('Randomized presentation order', () => {
+  it('shuffles three independent lists without changing catalog order and keeps G last only on Q04', () => {
+    const random = vi.fn(() => 0);
+    const orders = createOptionOrders(random);
+    expect(orders).toEqual({
+      Q02: ['reliability', 'discovery', 'transparency', 'improvement', 'efficiency'],
+      Q04: ['B', 'C', 'D', 'E', 'F', 'A', 'G'],
+      Q08: ['B', 'C', 'D', 'E', 'F', 'G', 'A'],
     });
-    expect(rec.id).toBe('SES-1:Q11');
-    expect(rec.sessionId).toBe('SES-1');
-    expect(rec.participantId).toBe('P-1');
-    expect(rec.isDemo).toBe(false);
-    expect(rec.chapterId).toBe('ch4');
-    expect(rec.chapterNumber).toBe(4);
-    expect(rec.chapterTitle.length).toBeGreaterThan(0);
-    expect(rec.questionNumber).toBe(11);
-    expect(rec.questionTitle).toBe('独立验证');
-    expect(rec.dimension).toBe('trust');
-    expect(rec.dimensions).toEqual(['trust']);
-    expect(rec.trustScore).toBe(3);
-    expect(rec.branch).toBe('direction=disease;collab=assistant;initial=B');
-    expect(rec.completed).toBe(true);
-    expect(rec.totalElapsedMs).toBe(12345);
-
-    const q06 = build('Q06', { optionIds: ['basis', 'limitations'] });
-    const rec6 = createResponseRecord({
-      session,
-      questionId: 'Q06',
-      answer: q06.answer,
-      branch: {},
-      totalElapsedMs: 0,
-    });
-    expect(rec6.dimension).toBe('trust');
-    expect(rec6.dimensions).toEqual(['trust', 'concern']);
-    expect(rec6.trustScore).toBeNull();
-    expect(rec6.branch).toBe('none');
+    expect(random).toHaveBeenCalledTimes(4 + 5 + 6);
+    const unchanged = createOptionOrders(() => 0.999);
+    for (const id of ['Q02', 'Q04', 'Q08'] as const) {
+      expect(unchanged[id]).toEqual(getQuestion(id).options.map(o => o.id));
+      expect(unchanged[id]).not.toBe(orders[id]);
+    }
   });
 
-  it('computeTotalElapsed 优先使用 startedAt，否则回退 createdAt', () => {
-    const base = Date.parse('2026-11-27T08:00:00.000Z');
-    expect(
-      computeTotalElapsed({ startedAt: '2026-11-27T08:00:00.000Z', createdAt: '2026-11-27T07:00:00.000Z' }, base + 65000),
-    ).toBe(65000);
-    expect(computeTotalElapsed({ startedAt: null, createdAt: '2026-11-27T07:59:00.000Z' }, base)).toBe(60000);
-    expect(computeTotalElapsed({ startedAt: '2026-11-27T08:00:00.000Z', createdAt: '2026-11-27T07:00:00.000Z' }, base - 5000)).toBe(0);
-    expect(computeTotalElapsed({ startedAt: 'not-a-date', createdAt: 'bad' }, base)).toBe(0);
+  it('copies the original display order and rejects missing, duplicate or misplaced options', () => {
+    const orders = createOptionOrders(() => 0.3);
+    for (const id of ['Q02', 'Q04', 'Q08'] as const) {
+      const payload = id === 'Q02' ? { answerData: { allocation: { efficiency: 4 } } } : { optionIds: ['A', 'B'] };
+      const order = orders[id]!;
+      const { answer } = build(id, payload, {}, order);
+      expect(answer.answerData.presentationOrder).toEqual(order);
+      expect(answer.answerData.presentationOrder).not.toBe(order);
+      for (const invalid of [order.slice(1), [...order, 'X'], [order[1], ...order.slice(1)]]) {
+        expect(() => build(id, payload, {}, invalid)).toThrow('选项顺序异常');
+      }
+    }
+    expect(() => build('Q04', { optionIds: ['G'] }, {}, ['G', 'A', 'B', 'C', 'D', 'E', 'F'])).toThrow();
+  });
+});
+
+describe('Response metadata and elapsed time', () => {
+  it('records version, round, chapter, score and actual branches with a stable ID', () => {
+    const { answer } = build('Q06-1', { optionIds: ['T4'], skipped: true });
+    const branch: BranchState = { directionId: 'health', initialProtocol: 'B' };
+    const record = createResponseRecord({ session, questionId: 'Q06-1', answer, branch, totalElapsedMs: 12345.4 });
+    expect(answer.skipped).toBe(false);
+    expect(record).toMatchObject({
+      schemaVersion: 2, id: 'SES-1:Q06-1', sessionId: 'SES-1', participantId: 'P-1', isDemo: false,
+      chapterId: 'ch4', chapterNumber: 4, chapterTitle: '一份不断完善的研究报告',
+      questionId: 'Q06-1', questionNumber: 6, questionTitle: '第一组结果',
+      dimension: 'trust', dimensions: ['trust'], trustScore: 4, branch: '医疗健康 / 本次执行授权',
+      completed: true, totalElapsedMs: 12345, answeredAt: AT, responseTimeMs: 1235,
+    });
+    const unscored = build('Q06-3', { optionIds: ['T6'] }).answer;
+    const later = createResponseRecord({ session, questionId: 'Q06-3', answer: unscored, branch: {}, totalElapsedMs: -5 });
+    expect(later).toMatchObject({ id: 'SES-1:Q06-3', questionNumber: 6, chapterId: 'ch5', trustScore: null, totalElapsedMs: 0 });
+    expect(later.optionIds).toEqual(['T6']);
   });
 
-  it('已下线的旧协议 D 安全回退为逐次确认，与 A 一致', () => {
-    const protocols: ProtocolOptionId[] = ['A', 'D' as ProtocolOptionId];
-    protocols.forEach((p) => expect(getInitialPermissions(p)).toEqual({ routine: false, hypothesis: false, plan: false }));
+  it('keeps agreement and report records distinct, including the original report order', () => {
+    const results = (['Q03-1', 'Q03-2', 'Q05'] as const).map(questionId => {
+      const { answer } = build(questionId, { optionIds: ['C'] });
+      return createResponseRecord({ session, questionId, answer, branch: {}, totalElapsedMs: 0 });
+    });
+    expect(results.map(r => r.id)).toEqual(['SES-1:Q03-1', 'SES-1:Q03-2', 'SES-1:Q05']);
+    expect(results.map(r => r.dimension)).toEqual(['expectation', 'trust', 'concern']);
+    expect(results[2].answerData.presentationOrder).toEqual(['C', 'A', 'B', 'D']);
+    expect(results.every(r => r.trustScore === null)).toBe(true);
+  });
+
+  it('rounds negative response time to zero and uses the start or creation timestamp', () => {
+    const zero = createAnswerForQuestion({
+      sessionId: session.id, questionId: 'Q05', payload: { optionIds: ['A'] },
+      branchBefore: {}, answeredAt: AT, responseTimeMs: -50,
+    });
+    expect(zero.answer.responseTimeMs).toBe(0);
+    const base = Date.parse(AT);
+    expect(computeTotalElapsed({ startedAt: AT, createdAt: '2026-11-27T07:00:00Z' }, base + 65000)).toBe(65000);
+    expect(computeTotalElapsed({ startedAt: null, createdAt: '2026-11-27T07:59:00Z' }, base)).toBe(60000);
+    expect(computeTotalElapsed({ startedAt: AT, createdAt: AT }, base - 5000)).toBe(0);
+    expect(computeTotalElapsed({ startedAt: 'bad', createdAt: 'bad' }, base)).toBe(0);
   });
 });

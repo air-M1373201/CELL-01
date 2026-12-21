@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
-import { MAIN_QUESTIONS } from '../data/questions';
-import { getStoryNode } from '../data/story';
+import { storageNotice } from '../services/surveyService';
+import { completedQuestions, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { CELL01Core } from '../components/cell/CELL01Core';
 import { BootSequence } from '../components/cover/BootSequence';
@@ -20,12 +20,12 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'dna',
       title: '项目背景',
-      body: `CELL-01 是 iGEM 团队「虚拟细胞与 AI Agent 自迭代」项目的沉浸式科普调研环节。你将以研究员身份进入一间未来生命科学实验室，与虚拟细胞 AI Agent「CELL-01」一起完成 ${TOTAL_QUESTIONS} 项科研协作决策，体验并思考 AI 参与生命科学研究的可能方式、边界与责任。`,
+      body: `CELL-01 是 iGEM 团队「虚拟细胞与 AI Agent 自迭代」项目的沉浸式科普调研环节。你将以科研探索员身份进入一间未来生命科学实验室，与虚拟细胞 AI Agent「CELL-01」一起完成 ${TOTAL_QUESTIONS} 项科研协作决策，体验并思考 AI 参与生命科学研究的可能方式、边界与责任。`,
     },
     {
       icon: 'list-checks',
       title: '调研内容',
-      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题，以及 7 张科普卡片和 1 张研究档案卡：它们会随剧情弹出并自动收入「科普箱」，研究间隙可随时打开重看。预计约 5–7 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
+      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题，以及 7 张科普卡片和 1 张研究档案卡：它们会随剧情解锁，收入「科普箱」，研究间隙可随时打开重看。预计约 5–8 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
     },
     {
       icon: 'shield',
@@ -35,7 +35,7 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'database',
       title: '数据用途与存储',
-      body: '匿名作答仅用于 iGEM 团队科普调研的统计分析。默认保存在你当前使用的浏览器本地（LocalStorage），可在研究人员页面导出为 JSON / CSV；不同设备之间不会自动汇总，需要研究人员在本机导出后汇总。如活动组织者单独配置了调研服务器，匿名作答才会同步至该服务器。面向未成年人开展时，由活动组织者确认知情同意与数据管理要求。',
+      body: '匿名作答仅用于 iGEM 团队调研的统计分析。' + storageNotice,
     },
     {
       icon: 'info',
@@ -92,8 +92,10 @@ export default function CoverPage(): JSX.Element {
   const [booting, setBooting] = useState(false);
   const [starting, setStarting] = useState(false);
 
+  const error = useGameStore((s) => s.error);
+  const forget = useGameStore((s) => s.forgetParticipant);
   const inProgress = session?.status === 'in_progress';
-  const answeredCount = inProgress && session ? MAIN_QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length : 0;
+  const answeredCount = inProgress && session ? completedQuestions(session.answers) : 0;
   const resumeNode = inProgress && session ? getStoryNode(session.currentNodeId) : null;
   const resumeChapter = CHAPTER_MAP[resumeNode?.chapterId ?? 'prologue'] ?? CHAPTER_MAP.prologue;
 
@@ -102,7 +104,7 @@ export default function CoverPage(): JSX.Element {
     setStarting(true);
     sfx('confirm');
     try {
-      await startNewSession();
+      if (!(await startNewSession())) return;
       setResetConfirmOpen(false);
       setBooting(true);
     } finally {
@@ -202,7 +204,7 @@ export default function CoverPage(): JSX.Element {
                 <span className="text-[10px] text-frost/40">虚拟细胞 AI Agent</span>
               </div>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-frost/80">
-                你好，我是 CELL-01。准备好一起探索生命的未知了吗？
+                你好，我是 CELL-01。实验室准备好了，等你来选第一项任务。
               </p>
             </HoloPanel>
           </section>
@@ -222,7 +224,7 @@ export default function CoverPage(): JSX.Element {
             </p>
 
             <p className="mx-auto mt-3 max-w-xl border-l-0 text-sm leading-relaxed text-frost/75 sm:text-base lg:mx-0 lg:border-l-2 lg:border-cyanx/50 lg:pl-3.5">
-              当人工智能开始理解生命，人类又该如何与它共同探索未知？
+              一条出乎意料的细胞信号，值得继续追查吗？
             </p>
 
             <p className="mx-auto mt-2.5 max-w-xl text-[12.5px] leading-relaxed text-frost/50 lg:mx-0 lg:text-[13px]">
@@ -231,8 +233,8 @@ export default function CoverPage(): JSX.Element {
             </p>
 
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
-              <span className="chip">约 5–7 分钟</span>
-              <span className="chip">{TOTAL_QUESTIONS} 次科研决策</span>
+              <span className="chip">约 5–8 分钟</span>
+              <span className="chip">{TOTAL_QUESTIONS} 项任务</span>
               <span className="chip">匿名参与</span>
               <span className="chip">自愿退出</span>
               <span className="chip">无标准答案</span>
@@ -271,6 +273,9 @@ export default function CoverPage(): JSX.Element {
                 </HoloButton>
               )}
 
+              {session && (inProgress || lastCompleted) && (
+                <HoloButton variant="ghost" icon="users" onClick={forget}>切换参与者</HoloButton>
+              )}
               {lastCompleted && (
                 <HoloButton
                   variant="ghost"
@@ -286,10 +291,11 @@ export default function CoverPage(): JSX.Element {
               )}
             </div>
 
+            {error && <p className="mt-2 text-sm text-alertx" role="alert">{error}</p>}
             {inProgress && session && (
               <p className="mx-auto mt-2.5 flex max-w-xl items-center justify-center gap-1.5 text-[11.5px] text-frost/50 lg:mx-0 lg:justify-start">
                 <Icon name="save" className="h-3.5 w-3.5 shrink-0 text-cyanx/70" />
-                检测到未完成任务：已完成 {answeredCount}/{TOTAL_QUESTIONS} 题 · 当前「{resumeChapter.title}」· 进度已自动保存
+                检测到未完成任务：已完成 {answeredCount}/{TOTAL_QUESTIONS} 题 · 当前「{resumeChapter.title}」· 进度已保存，请保留本标签页
               </p>
             )}
             {!inProgress && hydrated && lastCompleted?.completedAt && (
@@ -366,7 +372,7 @@ export default function CoverPage(): JSX.Element {
           {resumeChapter.title}」）。
         </p>
         <p className="mt-2 text-xs leading-relaxed text-frost/55">
-          开始新任务后，封面上的「继续上次任务」将指向新任务，这份未完成进度将无法再从中断处继续（已记录的作答仍保留在本机）。
+          开始新任务后，封面上的「继续上次任务」将指向新任务。原来的作答记录仍保留，但不能再从封面继续这份进度。
         </p>
       </Modal>
 
