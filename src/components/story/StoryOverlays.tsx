@@ -2,8 +2,17 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from '../ui/Icon';
 import { HoloButton, Modal, Toggle } from '../ui/Holo';
-import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, isArchiveOnlyCard, type KnowledgeCardDef } from '../../data/knowledge';
-import type { ChapterDef, GameSettings, KnowledgeId } from '../../game/types';
+import {
+  GENERAL_CARDS,
+  KNOWLEDGE_CARDS,
+  KNOWLEDGE_MAP,
+  RESEARCH_CARDS,
+  getKnowledgeCategoryLabel,
+  getKnowledgeSummary,
+  getResearchArchiveSections,
+  type KnowledgeCardDef,
+} from '../../data/knowledge';
+import type { ChapterDef, DirectionContent, GameSettings, KnowledgeId } from '../../game/types';
 
 /* ───────────────────────── 知识卡示意图 ───────────────────────── */
 function KnowledgeDiagram({ id }: { id: KnowledgeId }): JSX.Element {
@@ -171,17 +180,88 @@ function KnowledgeDiagram({ id }: { id: KnowledgeId }): JSX.Element {
   }
 }
 
-/* ───────────────────────── 知识卡正文（自由查阅、自动弹出与报告内入口共用） ───────────────────────── */
-export function KnowledgeCardBody({ card }: { card: KnowledgeCardDef }): JSX.Element {
+/* ───────────────────────── 科研档案卡片正文（R01：预测依据 / 推理过程 / 局限与不确定性） ───────────────────────── */
+function ResearchArchiveBody({
+  card,
+  direction,
+}: {
+  card: KnowledgeCardDef;
+  direction: DirectionContent | null;
+}): JSX.Element {
+  const sections = getResearchArchiveSections(direction);
   return (
     <div data-knowledge-card={card.code} className="min-w-0">
-      <div className="hud-kicker">KNOWLEDGE CARD · {card.code}</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="hud-kicker text-violetx/90">RESEARCH ARCHIVE · {card.code}</span>
+        <span className="chip chip-violet px-1.5 py-0 text-[10px]">科研档案 · 剧情证据</span>
+      </div>
+      <h3 className="mt-1 text-base font-semibold text-frost sm:text-lg">{card.title}</h3>
+      <p className="mt-0.5 text-xs text-violetx/85">{card.tagline}</p>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y border-violetx/25 bg-violetx/[0.06] px-2.5 py-2">
+        <span className="min-w-0 text-[12.5px] font-medium text-frost/90">
+          《{direction?.displayTitle ?? '初步预测研究报告'}》
+        </span>
+        <span className="text-[10.5px] tracking-[0.08em] text-frost/45">初步预测阶段 · 尚未人工审核 / 独立验证</span>
+      </div>
+
+      <div className="mt-3 space-y-2.5" data-research-sections="true">
+        {sections.map((sec, index) => (
+          <section
+            key={sec.key}
+            data-research-section={sec.key}
+            className="border border-frost/10 border-l-2 border-l-violetx/60 bg-ink/35 px-3 py-2.5"
+          >
+            <div className="flex items-center gap-2">
+              <Icon name={sec.icon} className="h-4 w-4 shrink-0 text-violetx" />
+              <span className="hud-number text-[10px] text-frost/40">0{index + 1}</span>
+              <h4 className="text-[13px] font-semibold tracking-wide text-frost">{sec.label}</h4>
+            </div>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-frost/80">{sec.text}</p>
+          </section>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[12.5px] leading-relaxed text-frost/75">{card.summary}</p>
+      <ul className="mt-2.5 space-y-1.5">
+        {card.points.map((p) => (
+          <li key={p} className="flex items-start gap-2 text-[12px] leading-relaxed text-frost/65">
+            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-violetx/80" />
+            {p}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 flex items-start gap-1.5 border border-violetx/20 bg-violetx/[0.05] px-2.5 py-2 text-[11.5px] leading-relaxed text-frost/60">
+        <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violetx/80" />
+        本档案仅记录当前初步预测阶段的信息；专业人员审核与独立验证尚未完成，后续进展会随剧情另行更新。它属于剧情中的科研证据记录，不是额外的调研题目。
+      </p>
+    </div>
+  );
+}
+
+/* ───────────────────────── 知识卡正文（科普箱、自动弹出与报告内入口共用） ───────────────────────── */
+export function KnowledgeCardBody({
+  card,
+  direction = null,
+}: {
+  card: KnowledgeCardDef;
+  direction?: DirectionContent | null;
+}): JSX.Element {
+  if (card.category === 'research') {
+    return <ResearchArchiveBody card={card} direction={direction} />;
+  }
+  const summary = getKnowledgeSummary(card, direction?.id ?? null);
+  return (
+    <div data-knowledge-card={card.code} className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="hud-kicker">KNOWLEDGE CARD · {card.code}</span>
+        <span className="chip px-1.5 py-0 text-[10px]">通用科普</span>
+      </div>
       <h3 className="mt-1 text-base font-semibold text-frost sm:text-lg">{card.title}</h3>
       <p className="mt-0.5 text-xs text-cyanx/80">{card.tagline}</p>
       <div className="mt-2.5 border border-cyanx/15 bg-ink/60 px-2 py-2">
-        <KnowledgeDiagram id={card.illustration} />
+        <KnowledgeDiagram id={card.illustration ?? card.id} />
       </div>
-      <p className="mt-2.5 text-[13px] leading-relaxed text-frost/85">{card.summary}</p>
+      <p className="mt-2.5 text-[13px] leading-relaxed text-frost/85">{summary}</p>
       <ul className="mt-2.5 space-y-1.5">
         {card.points.map((p) => (
           <li key={p} className="flex items-start gap-2 text-[12px] leading-relaxed text-frost/70">
@@ -194,86 +274,178 @@ export function KnowledgeCardBody({ card }: { card: KnowledgeCardDef }): JSX.Ele
   );
 }
 
-/* ───────────────────────── 知识库弹窗（自由查阅） ───────────────────────── */
-export function KnowledgeModal({
+/* ───────────────────────── 科普箱（常驻入口 · 随时查阅已解锁的科普卡片与科研档案） ───────────────────────── */
+export function ScienceBoxModal({
   open,
   onClose,
   focusId,
-  seenIds = [],
+  unlockedIds,
+  direction = null,
 }: {
   open: boolean;
   onClose: () => void;
   focusId: KnowledgeId | null;
-  seenIds?: KnowledgeId[];
+  unlockedIds: KnowledgeId[];
+  direction?: DirectionContent | null;
 }): JSX.Element {
   const [activeId, setActiveId] = useState<KnowledgeId>('k01');
+  const unlockedSet = new Set(unlockedIds);
+  const unlockedCount = KNOWLEDGE_CARDS.filter((k) => unlockedSet.has(k.id)).length;
 
   useEffect(() => {
-    if (open) setActiveId(focusId ?? 'k01');
+    if (!open) return;
+    if (focusId) {
+      setActiveId(focusId);
+      return;
+    }
+    const firstUnlocked = KNOWLEDGE_CARDS.find((k) => unlockedSet.has(k.id));
+    setActiveId(firstUnlocked ? firstUnlocked.id : 'k01');
   }, [open, focusId]);
 
   const card = KNOWLEDGE_MAP[activeId] ?? KNOWLEDGE_CARDS[0];
-  const seenSet = new Set(seenIds);
+  const activeUnlocked = unlockedSet.has(card.id);
+  const groups: { category: 'general' | 'research'; cards: KnowledgeCardDef[] }[] = [
+    { category: 'general', cards: GENERAL_CARDS },
+    { category: 'research', cards: RESEARCH_CARDS },
+  ];
 
   return (
-    <Modal open={open} onClose={onClose} size="lg" title="科普知识档案" kicker="KNOWLEDGE ARCHIVE // 自由查阅 · 共 7 张">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
-        <div className="scroll-thin flex gap-1.5 overflow-x-auto pb-1 sm:flex-col sm:overflow-visible sm:pb-0">
-          {KNOWLEDGE_CARDS.map((k) => {
-            const active = k.id === activeId;
-            const seen = seenSet.has(k.id);
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title="科普箱"
+      kicker={`SCIENCE BOX // 研究间隙随时查阅 · 已解锁 ${unlockedCount}/${KNOWLEDGE_CARDS.length} 张`}
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-[11.5px] leading-relaxed text-frost/45">
+            查阅科普箱不会影响当前剧情、题目选择或研究进度。未解锁的卡片会在主线剧情中自然出现。
+          </span>
+          <HoloButton
+            variant="primary"
+            icon="check"
+            onClick={onClose}
+            data-testid="science-box-close"
+            className="w-full shrink-0 whitespace-nowrap sm:w-auto"
+          >
+            关闭，返回当前研究
+          </HoloButton>
+        </div>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[228px_minmax(0,1fr)]">
+        <div className="scroll-thin flex gap-2 overflow-x-auto pb-1 sm:flex-col sm:gap-3 sm:overflow-visible sm:pb-0">
+          {groups.map(({ category, cards }) => {
+            const unlockedInGroup = cards.filter((k) => unlockedSet.has(k.id)).length;
             return (
-              <button
-                key={k.id}
-                type="button"
-                aria-pressed={active}
-                data-selected={active}
-                data-knowledge-tab={k.code}
-                onClick={() => setActiveId(k.id)}
-                className="option-card w-auto min-w-[176px] shrink-0 px-2.5 py-2 text-left sm:w-full sm:min-w-0"
+              <div
+                key={category}
+                data-science-box-group={category}
+                className="flex shrink-0 items-center gap-1.5 sm:flex-col sm:items-stretch sm:gap-1.5"
               >
-                <span className="flex items-center justify-between gap-1.5">
-                  <span className={`hud-number text-[10px] ${active ? 'text-cyanx' : 'text-frost/40'}`}>{k.code}</span>
-                  <span className="flex items-center gap-1">
-                    {seen && <span className="text-[10px] text-cyanx/70">已读</span>}
-                    {isArchiveOnlyCard(k) && <span className="text-[10px] text-violetx/75">档案</span>}
+                <div className="flex shrink-0 items-center gap-1.5 px-0.5 text-[10.5px] tracking-[0.12em] text-frost/45">
+                  <span
+                    className={`h-1 w-1 shrink-0 rounded-full ${category === 'research' ? 'bg-violetx' : 'bg-cyanx'}`}
+                  />
+                  <span className="whitespace-nowrap">{getKnowledgeCategoryLabel(category)}</span>
+                  <span className="hud-number text-[10px] text-frost/30">
+                    {unlockedInGroup}/{cards.length}
                   </span>
-                </span>
-                <span className={`mt-0.5 block text-[12.5px] font-medium leading-snug ${active ? 'text-cyanx' : 'text-frost/90'}`}>
-                  {k.title}
-                </span>
-                <span className="mt-0.5 block text-[10.5px] leading-snug text-frost/50">{k.tagline}</span>
-              </button>
+                </div>
+                {cards.map((k) => {
+                  const unlocked = unlockedSet.has(k.id);
+                  const active = k.id === activeId && unlocked;
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-selected={active}
+                      data-knowledge-tab={k.code}
+                      data-locked={!unlocked || undefined}
+                      onClick={() => setActiveId(k.id)}
+                      className="option-card w-auto min-w-[152px] shrink-0 px-2.5 py-2 text-left sm:w-full sm:min-w-0"
+                    >
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span className={`hud-number text-[10px] ${active ? 'text-cyanx' : 'text-frost/40'}`}>
+                          {k.code}
+                        </span>
+                        {unlocked ? (
+                          <span className={`text-[10px] ${active ? 'text-cyanx/80' : 'text-frost/40'}`}>已解锁</span>
+                        ) : (
+                          <Icon name="lock" className="h-3 w-3 text-frost/35" />
+                        )}
+                      </span>
+                      {unlocked ? (
+                        <>
+                          <span
+                            className={`mt-0.5 block text-[12.5px] font-medium leading-snug ${
+                              active ? 'text-cyanx' : 'text-frost/90'
+                            }`}
+                          >
+                            {k.title}
+                          </span>
+                          <span className="mt-0.5 block text-[10.5px] leading-snug text-frost/50">{k.tagline}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="mt-0.5 block text-[12.5px] font-medium leading-snug text-frost/40">
+                            ？？？ 尚未解锁
+                          </span>
+                          <span className="mt-0.5 block text-[10.5px] leading-snug text-frost/30">
+                            继续主线剧情即可解锁
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </div>
 
-        <div className="min-w-0 border border-cyanx/20 bg-ink/45 p-3 sm:p-4">
-          <KnowledgeCardBody card={card} />
+        <div className="min-w-0 border border-cyanx/20 bg-ink/45 p-3 sm:p-4" data-science-box-content="true">
+          {activeUnlocked ? (
+            <KnowledgeCardBody card={card} direction={direction} />
+          ) : (
+            <div
+              data-science-box-locked={card.code}
+              className="flex min-h-[240px] flex-col items-center justify-center px-4 py-8 text-center"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-frost/15 bg-frost/[0.04] text-frost/45">
+                <Icon name="lock" className="h-5 w-5" />
+              </div>
+              <div className="hud-kicker mt-3 text-frost/45">LOCKED · {card.code}</div>
+              <p className="mt-1.5 text-sm font-medium text-frost/75">这张卡片尚未解锁</p>
+              <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-frost/45">
+                它会在主线剧情推进时自然弹出；阅读并收起后自动收入科普箱。这里不会提前展示未解锁卡片的正文。
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </Modal>
   );
 }
 
-/* ───────────────────────── 独立科普卡片弹窗（剧情暂停自动弹出 / 报告条目旁入口） ───────────────────────── */
+/* ───────────────────────── 科普卡片弹窗（剧情自动弹出 / 报告条目旁入口；仅正常关闭，无跳过） ───────────────────────── */
 export function KnowledgeAutoCard({
   cardId,
   onContinue,
   continuing = false,
-  onSkip,
-  skipping = false,
   mode = 'auto',
+  direction = null,
 }: {
   cardId: KnowledgeId | null;
   onContinue: () => void;
   continuing?: boolean;
-  onSkip?: () => void;
-  skipping?: boolean;
   mode?: 'auto' | 'report';
+  direction?: DirectionContent | null;
 }): JSX.Element {
   const card = cardId ? KNOWLEDGE_MAP[cardId] : null;
   const isReport = mode === 'report';
+  const isResearch = card?.category === 'research';
 
   return (
     <Modal
@@ -281,47 +453,37 @@ export function KnowledgeAutoCard({
       onClose={onContinue}
       hideClose
       size="md"
-      kicker={isReport ? 'KNOWLEDGE CARD // 报告辅助阅读 · 关闭后返回报告' : 'KNOWLEDGE CARD // 剧情暂停 · 读后继续'}
-      title={card ? `${card.code} · ${card.title}` : '科普知识卡'}
+      kicker={
+        isReport
+          ? 'SCIENCE BOX // 报告辅助阅读 · 关闭后返回报告'
+          : isResearch
+            ? 'SCIENCE BOX // 研究档案卡片 · 读后自动收入科普箱'
+            : 'SCIENCE BOX // 科普卡片 · 读后自动收入科普箱'
+      }
+      title={card ? `${card.code} · ${card.title}` : '科普卡片'}
       footer={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[11.5px] leading-relaxed text-frost/45">
             {isReport
-              ? '完整研究报告已保留在下方。阅读完成后点击按钮，返回报告。'
-              : '剧情已暂停。阅读完成后点击按钮，返回当前研究进程；也可以选择跳过。'}
+              ? '完整研究报告已保留在下方。阅读完成后点击按钮，返回报告；卡片会自动收入科普箱。'
+              : '剧情已暂停。关闭卡片后，它会自动收入科普箱，可在研究间隙随时重新查看。'}
           </span>
-          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center">
-            {onSkip && (
-              <HoloButton
-                variant="ghost"
-                icon="chevron-right"
-                loading={skipping}
-                disabled={continuing}
-                onClick={onSkip}
-                data-testid="knowledge-auto-skip"
-                className="w-full sm:w-auto"
-              >
-                跳过
-              </HoloButton>
-            )}
-            <HoloButton
-              variant="primary"
-              icon="arrow-right"
-              loading={continuing}
-              disabled={skipping}
-              onClick={onContinue}
-              data-testid="knowledge-auto-continue"
-              className="w-full sm:w-auto"
-            >
-              {isReport ? '关闭并返回报告' : '继续研究'}
-            </HoloButton>
-          </div>
+          <HoloButton
+            variant="primary"
+            icon="arrow-right"
+            loading={continuing}
+            onClick={onContinue}
+            data-testid="knowledge-auto-continue"
+            className="w-full shrink-0 whitespace-nowrap sm:w-auto"
+          >
+            {isReport ? '关闭并返回报告' : '收起并继续研究'}
+          </HoloButton>
         </div>
       }
     >
       {card && (
         <div data-knowledge-auto={card.code}>
-          <KnowledgeCardBody card={card} />
+          <KnowledgeCardBody card={card} direction={direction} />
         </div>
       )}
     </Modal>
@@ -375,8 +537,8 @@ export function SettingsModal({
         <Toggle
           checked={settings.typewriter}
           onChange={(v) => onChange({ typewriter: v })}
-          label="打字机文字效果"
-          description="对话逐字显示，点击可立即显示全文；关闭后对话直接完整显示。"
+          label="对话逐段呈现"
+          description="多段对话会按段落快速依次淡入，无需逐句点击；关闭后全部对话一次性直接显示。"
         />
         <p className="flex items-start gap-1.5 border border-frost/10 bg-ink/40 px-2.5 py-2 text-[11px] leading-relaxed text-frost/50">
           <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyanx/70" />
@@ -393,14 +555,14 @@ export function StoryMenu({
   onClose,
   settings,
   onChange,
-  onOpenKnowledge,
+  onOpenScienceBox,
   onExit,
 }: {
   open: boolean;
   onClose: () => void;
   settings: GameSettings;
   onChange: (patch: Partial<GameSettings>) => void;
-  onOpenKnowledge: () => void;
+  onOpenScienceBox: () => void;
   onExit: () => void;
 }): JSX.Element {
   return (
@@ -410,16 +572,16 @@ export function StoryMenu({
           type="button"
           onClick={() => {
             onClose();
-            onOpenKnowledge();
+            onOpenScienceBox();
           }}
           className="option-card flex w-full items-center justify-between gap-3"
         >
           <span className="flex min-w-0 items-center gap-2.5">
             <Icon name="book-open" className="h-4 w-4 shrink-0 text-cyanx" />
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-frost">科普知识卡</span>
+              <span className="block text-sm font-medium text-frost">科普箱</span>
               <span className="mt-0.5 block text-xs leading-snug text-frost/50">
-                回顾虚拟细胞、AI Agent 与验证相关的小知识
+                重看已解锁的科普卡片与科研档案，不影响当前研究进度
               </span>
             </span>
           </span>
@@ -442,8 +604,8 @@ export function StoryMenu({
           <Toggle
             checked={settings.typewriter}
             onChange={(v) => onChange({ typewriter: v })}
-            label="打字机文字效果"
-            description="对话逐字显示，点击可立即显示全文；关闭后直接完整显示。"
+            label="对话逐段呈现"
+            description="多段对话按段落快速依次淡入，无需逐句点击；关闭后一次性直接显示。"
           />
         </div>
 

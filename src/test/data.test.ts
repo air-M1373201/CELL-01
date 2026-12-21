@@ -5,6 +5,7 @@ import {
   OPTIONAL_QUESTIONS,
   QUESTIONS,
   QUESTION_MAP,
+  REAUTH_OPTIONS,
   SAFEGUARD_ITEMS,
   TRUST_OPTIONS,
   TRUST_STAGES,
@@ -28,16 +29,23 @@ import {
 import { CHAPTERS, CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { DIRECTION_OPTION_MAP, DIRECTION_ORDER, DIRECTIONS } from '../data/directions';
 import {
+  GENERAL_CARDS,
   KNOWLEDGE_CARDS,
+  RESEARCH_CARDS,
   getAutoCardsForNode,
   getAutoLineIndex,
   getCardIdByCode,
+  getKnowledgeCategoryLabel,
+  getKnowledgeSummary,
   getPendingAutoCard,
   getReportEntryCard,
+  getResearchArchiveSections,
+  getUnlockedCardIds,
   isArchiveOnlyCard,
 } from '../data/knowledge';
 import { getStoryContext } from '../game/branching';
 import { makeSession } from './helpers';
+import type { KnowledgeId } from '../game/types';
 
 describe('正式调研题目（12 道主线 + 1 道选填）', () => {
   it('题目数量、编号与顺序完整', () => {
@@ -67,20 +75,24 @@ describe('正式调研题目（12 道主线 + 1 道选填）', () => {
     });
   });
 
-  it('各题选项与正式调研内容一致', () => {
-    expect(QUESTIONS.find((q) => q.id === 'Q01')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E']);
+  it('各题选项与正式调研内容一致（已取消回避性选项）', () => {
+    expect(QUESTIONS.find((q) => q.id === 'Q01')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(QUESTIONS.find((q) => q.id === 'Q01')!.options.some((o) => /随机|不确定|系统替/.test(o.label))).toBe(false);
     expect(QUESTIONS.find((q) => q.id === 'Q02')!.options.map((o) => o.id)).toEqual(UPGRADE_AREAS.map((a) => a.id));
     expect(UPGRADE_AREAS).toHaveLength(5);
     expect(UPGRADE_TOTAL_POINTS).toBe(6);
-    expect(QUESTIONS.find((q) => q.id === 'Q04')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(QUESTIONS.find((q) => q.id === 'Q04')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C']);
     expect(QUESTIONS.find((q) => q.id === 'Q05')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
     expect(QUESTIONS.find((q) => q.id === 'Q06')!.options.map((o) => o.id)).toEqual([
       'basis', 'process', 'limitations', 'human_review', 'validation',
     ]);
     expect(QUESTIONS.find((q) => q.id === 'Q07')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
-    expect(QUESTIONS.find((q) => q.id === 'Q15')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E']);
-    expect(SAFEGUARD_ITEMS.map((s) => s.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
-    expect(QUESTIONS.find((q) => q.id === 'Q16')!.options).toHaveLength(8);
+    expect(QUESTIONS.find((q) => q.id === 'Q15')!.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(REAUTH_OPTIONS.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(REAUTH_OPTIONS.some((o) => /等待|建议|不确定/.test(o.label))).toBe(false);
+    expect(SAFEGUARD_ITEMS.map((s) => s.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+    expect(SAFEGUARD_ITEMS.some((s) => /其他|不确定/.test(s.label))).toBe(false);
+    expect(QUESTIONS.find((q) => q.id === 'Q16')!.options).toHaveLength(7);
     expect(QUESTIONS.find((q) => q.id === 'Q17')!.kind).toBe('open');
     expect(QUESTIONS.find((q) => q.id === 'Q17')!.options).toHaveLength(0);
   });
@@ -113,7 +125,8 @@ describe('正式调研题目（12 道主线 + 1 道选填）', () => {
     expect(getShortOptionLabel('Q01', 'A')).toBe('疾病研究');
     expect(getOptionLabel('Q08', 'T6')).toBe('信息不足，无法判断');
     expect(getShortOptionLabel('Q04', 'B')).toBe('分级授权');
-    expect(getOptionLabel('Q15', 'E')).toContain('专业人员');
+    expect(getOptionLabel('Q15', 'D')).toContain('暂停AI自主调整虚拟研究方案的权限');
+    expect(getOptionLabel('Q15', 'E')).toBe('E');
   });
 
   it('12 道主线题覆盖三大调研维度', () => {
@@ -146,14 +159,28 @@ describe('剧情结构', () => {
     expect(STORY_NODE_MAP[COMPLETE_NODE_ID]).toBeUndefined();
     expect(order[0]).toBe('prologue');
     expect(order[order.length - 1]).toBe('ch6_fb17');
-    expect(getNextNodeId(getStoryNode('ch6_fb16')!)).toBe('ch6_fb17');
+    expect(STORY_NODES).toHaveLength(28);
     expect(getNextNodeId(getStoryNode('ch6_fb17')!)).toBe(COMPLETE_NODE_ID);
+    expect(getNextNodeId(getStoryNode('ch6_q16')!)).toBe('ch6_fb17');
+    expect(getStoryNode('ch6_fb16')).toBeNull();
+    expect(getStoryNode('ch4_q09')).toBeNull();
     expect(getQuestionNode('Q17')).toBeNull();
     expect(getQuestionNode('Q03')).toBeNull();
     expect(getQuestionNode('Q13')).toBeNull();
     expect(order).toContain('ch2_link');
     expect(getNextNodeId(getStoryNode('ch1_fb02')!)).toBe('ch2_link');
     expect(getNextNodeId(getStoryNode('ch2_link')!)).toBe('ch2_q04');
+    // 第 4 章精简后的连续节点：Q08 → ch4_fb08 → ch4_q10 → ch4_q11
+    expect(getNextNodeId(getStoryNode('ch4_q08')!)).toBe('ch4_fb08');
+    expect(getNextNodeId(getStoryNode('ch4_fb08')!)).toBe('ch4_q10');
+    expect(getNextNodeId(getStoryNode('ch4_q10')!)).toBe('ch4_q11');
+    expect(order.indexOf('ch4_q08')).toBeLessThan(order.indexOf('ch4_fb08'));
+    expect(order.indexOf('ch4_fb08')).toBeLessThan(order.indexOf('ch4_q10'));
+    expect(order.indexOf('ch4_q10')).toBeLessThan(order.indexOf('ch4_q11'));
+    // 第 3 章精简后的连续节点：Q07 → ch3_fb07 → Q08
+    expect(getNextNodeId(getStoryNode('ch3_q07')!)).toBe('ch3_fb07');
+    expect(getNextNodeId(getStoryNode('ch3_fb07')!)).toBe('ch4_q08');
+    expect(getNextNodeId(getStoryNode('ch3_fb06')!)).toBe('ch3_q07');
   });
 
   it('每个互动节点对应一道正式主线题，且 12 题顺序与题号一致', () => {
@@ -226,36 +253,76 @@ describe('方向、章节与知识卡数据', () => {
     expect(DIRECTION_OPTION_MAP.D).toBe('basic');
   });
 
-  it('章节定义与 7 张科普知识卡完整', () => {
+  it('章节定义与 7 张通用科普卡 + 1 张科研档案卡完整', () => {
     expect(CHAPTERS.map((c) => c.id)).toEqual(['prologue', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ending']);
     CHAPTERS.forEach((c) => {
       expect(c.title.trim().length).toBeGreaterThan(0);
       expect(c.objective.trim().length).toBeGreaterThan(0);
     });
-    expect(KNOWLEDGE_CARDS).toHaveLength(7);
-    expect(KNOWLEDGE_CARDS.map((card) => card.code)).toEqual(['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07']);
-    expect(KNOWLEDGE_CARDS.map((card) => card.id)).toEqual(['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07']);
+    expect(KNOWLEDGE_CARDS).toHaveLength(8);
+    expect(KNOWLEDGE_CARDS.map((card) => card.code)).toEqual(['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'R01']);
+    expect(KNOWLEDGE_CARDS.map((card) => card.id)).toEqual(['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07', 'r01']);
+    expect(GENERAL_CARDS.map((card) => card.id)).toEqual(['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07']);
+    expect(RESEARCH_CARDS.map((card) => card.id)).toEqual(['r01']);
     expect(getCardIdByCode('K05')).toBe('k05');
+    expect(getCardIdByCode('R01')).toBe('r01');
     expect(getCardIdByCode('K99')).toBeNull();
+    expect(getKnowledgeCategoryLabel('general')).toBe('通用科普');
+    expect(getKnowledgeCategoryLabel('research')).toBe('科研档案');
     KNOWLEDGE_CARDS.forEach((card) => {
       expect(card.title.length).toBeGreaterThan(0);
       expect(card.tagline.length).toBeGreaterThan(0);
       expect(card.points.length).toBeGreaterThan(0);
+    });
+    GENERAL_CARDS.forEach((card) => {
       const hanzi = card.summary.replace(/[^\u4e00-\u9fff]/g, '').length;
       expect(hanzi).toBeGreaterThanOrEqual(150);
       expect(hanzi).toBeLessThanOrEqual(220);
     });
+    const r01 = RESEARCH_CARDS[0];
+    expect(r01.category).toBe('research');
+    expect(r01.summary).toContain('科研证据');
+    expect(r01.summary).toContain('科普箱');
+    expect(r01.summary.replace(/[^\u4e00-\u9fff]/g, '').length).toBeGreaterThanOrEqual(120);
+    // K01 按研究方向提供定制文案，且四个方向均有对应介绍
+    const k01 = KNOWLEDGE_CARDS.find((card) => card.id === 'k01')!;
+    expect(k01.summaryByDirection?.disease).toContain('疾病研究');
+    expect(k01.summaryByDirection?.disease).toContain('疾病机制模拟项目');
+    expect(k01.summaryByDirection?.drug).toContain('药物研发');
+    expect(k01.summaryByDirection?.drug).toContain('候选药物作用评估');
+    expect(k01.summaryByDirection?.personalized).toContain('个体化医学研究');
+    expect(k01.summaryByDirection?.personalized).toContain('个体差异响应模拟');
+    expect(k01.summaryByDirection?.basic).toContain('基础生命科学研究');
+    expect(k01.summaryByDirection?.basic).toContain('细胞应激响应模拟');
+    expect(getKnowledgeSummary(k01, 'drug')).toBe(k01.summaryByDirection!.drug);
+    expect(getKnowledgeSummary(k01, 'basic')).toBe(k01.summaryByDirection!.basic);
+    expect(getKnowledgeSummary(k01, null)).toBe(k01.summary);
+    expect(getKnowledgeSummary(k01, undefined)).toBe(k01.summary);
+    expect(getKnowledgeSummary(r01, 'disease')).toBe(r01.summary);
   });
 
-  it('科普卡片按剧情情境触发：5 张自动卡、1 张报告入口卡、1 张仅档案卡', () => {
+  it('科普箱解锁规则：已收起/已读卡片与自由查阅卡 K04，未解锁卡片不暴露', () => {
+    expect(getUnlockedCardIds(new Set())).toEqual(['k04']);
+    expect(getUnlockedCardIds([])).toEqual(['k04']);
+    expect(getUnlockedCardIds(new Set<KnowledgeId>(['k01', 'r01']))).toEqual(['k01', 'k04', 'r01']);
+    expect(getUnlockedCardIds(new Set<KnowledgeId>(['k03']))).toEqual(['k03', 'k04']);
+    expect(getUnlockedCardIds(new Set<KnowledgeId>(['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07', 'r01']))).toEqual([
+      'k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07', 'r01',
+    ]);
+    // 旧版本“已跳过”的卡片同样视为已解锁
+    expect(getUnlockedCardIds(new Set<KnowledgeId>(['k06']))).toEqual(['k04', 'k06']);
+  });
+
+  it('科普卡片按剧情情境触发：6 张自动卡、1 张报告入口卡、1 张仅档案卡', () => {
     const ctx = getStoryContext(makeSession());
     const autoCards = KNOWLEDGE_CARDS.filter((c) => c.trigger.type === 'auto');
-    expect(autoCards.map((c) => c.id)).toEqual(['k01', 'k02', 'k03', 'k06', 'k07']);
+    expect(autoCards.map((c) => c.id)).toEqual(['k01', 'k02', 'k03', 'k06', 'k07', 'r01']);
 
     const nodeByCard: Record<string, string> = {
-      k01: 'prologue',
+      k01: 'ch1_fb01',
       k02: 'ch2_link',
       k03: 'ch3_q05',
+      r01: 'ch4_fb08',
       k06: 'ch5_fb12',
       k07: 'ch5_fb14',
     };
@@ -278,11 +345,36 @@ describe('方向、章节与知识卡数据', () => {
     const autoNodes = autoCards.map((c) => (c.trigger.type === 'auto' ? c.trigger.nodeId : ''));
     expect(new Set(autoNodes).size).toBe(autoNodes.length);
 
-    // K01：序章介绍虚拟细胞时出现，早于 Q01
-    const prologueCard = KNOWLEDGE_CARDS.find((c) => c.id === 'k01')!;
-    const prologueLines = STORY_NODE_MAP.prologue.dialogue(ctx);
-    expect(getAutoLineIndex(prologueCard, prologueLines.length)).toBe(2);
-    expect(getAutoLineIndex(prologueCard, prologueLines.length)).toBeLessThan(prologueLines.length - 1);
+    // K01：完成 Q01 研究方向选择之后、进入升级规划（Q02）之前出现，不再提前到序章
+    const k01Card = KNOWLEDGE_CARDS.find((c) => c.id === 'k01')!;
+    expect(k01Card.trigger).toEqual({ type: 'auto', nodeId: 'ch1_fb01', afterLineIndex: 1 });
+    expect(getNextNodeId(STORY_NODE_MAP.ch1_q01)).toBe('ch1_fb01');
+    expect(getNextNodeId(STORY_NODE_MAP.ch1_fb01)).toBe('ch1_q02');
+    expect(getAutoCardsForNode('prologue')).toEqual([]);
+    expect(getAutoCardsForNode('ch1_q01')).toEqual([]);
+    const fb01Lines = STORY_NODE_MAP.ch1_fb01.dialogue(ctx);
+    expect(fb01Lines).toHaveLength(2);
+    expect(fb01Lines[0].text).toContain('疾病研究');
+    expect(fb01Lines[0].text).toContain('疾病机制模拟项目');
+    expect(fb01Lines[1].text).toContain(k01Card.triggerLine!);
+    expect(getAutoLineIndex(k01Card, fb01Lines.length)).toBe(1);
+    expect(getPendingAutoCard('ch1_fb01', undefined)?.id).toBe('k01');
+    // 卡片正文随所选方向变化，不提前介绍尚未发生的事件
+    for (const [option, dirId, title] of [
+      ['A', 'disease', '疾病研究'],
+      ['B', 'drug', '药物研发'],
+      ['C', 'personalized', '个体化医学研究'],
+      ['D', 'basic', '基础生命科学研究'],
+    ] as const) {
+      const dirSession = makeSession({ directionOption: option });
+      const dirCtx = getStoryContext(dirSession);
+      expect(dirCtx.direction?.id).toBe(dirId);
+      expect(getKnowledgeSummary(k01Card, dirCtx.direction?.id)).toContain(title);
+      expect(STORY_NODE_MAP.ch1_fb01.dialogue(dirCtx)[0].text).toContain(title);
+    }
+    const k01Body = getKnowledgeSummary(k01Card, 'disease');
+    expect(k01Body).not.toContain('黑盒');
+    expect(k01Body).not.toContain('新证据');
 
     // K03：Q05 异常出现后、正式作答前的台词触发（互动节点仍在等待作答）
     const k03 = KNOWLEDGE_CARDS.find((c) => c.id === 'k03')!;
@@ -293,7 +385,7 @@ describe('方向、章节与知识卡数据', () => {
     const q05Lines = q05Node.dialogue(ctx);
     expect(getAutoLineIndex(k03, q05Lines.length)).toBe(q05Lines.length - 1);
 
-    // K05：Q06 锁定报告「分析过程」条目入口
+    // K05：Q06 锁定报告「推理过程」条目入口
     const k05 = KNOWLEDGE_CARDS.find((c) => c.id === 'k05')!;
     expect(k05.trigger).toEqual({ type: 'report-entry', questionId: 'Q06', itemId: 'process' });
     expect(k05.triggerLine).toBeTruthy();
@@ -301,7 +393,7 @@ describe('方向、章节与知识卡数据', () => {
     expect(getReportEntryCard('Q06', 'basis')).toBeNull();
     expect(getAutoCardsForNode('ch3_fb06').some((c) => c.id === 'k05')).toBe(false);
 
-    // K04：四方向剧情均无相似性分析场景，仅保留在知识档案
+    // K04：四方向剧情均无相似性分析场景，仅保留在知识档案（科普箱）中自由查阅
     const k04 = KNOWLEDGE_CARDS.find((c) => c.id === 'k04')!;
     expect(k04.trigger).toEqual({ type: 'archive-only' });
     expect(k04.triggerLine).toBeUndefined();
@@ -311,5 +403,58 @@ describe('方向、章节与知识卡数据', () => {
       expect(getPendingAutoCard(n.id, undefined)?.id).not.toBe('k04');
     });
     expect(getAutoLineIndex(k04, 3)).toBe(-1);
+  });
+
+  it('R01 研究档案卡：位于 Q08 之后、Q10 之前，一次性呈现依据/过程/局限且不透露后续实验结果', () => {
+    const ctx = getStoryContext(makeSession());
+    const r01 = KNOWLEDGE_CARDS.find((c) => c.id === 'r01')!;
+    expect(r01.category).toBe('research');
+    expect(r01.trigger).toEqual({ type: 'auto', nodeId: 'ch4_fb08', afterLineIndex: 1 });
+    expect(isArchiveOnlyCard(r01)).toBe(false);
+    expect(getReportEntryCard('Q06', 'process')?.id).toBe('k05');
+
+    // 剧情顺序：Q08（初始信任）→ ch4_fb08（信任标记已记录 + R01）→ ch4_q10（人工审核）→ ch4_q11（独立验证）
+    const order = ['ch3_fb07', 'ch4_q08', 'ch4_fb08', 'ch4_q10', 'ch4_q11'];
+    const fb08Lines = STORY_NODE_MAP.ch4_fb08.dialogue(ctx);
+    expect(fb08Lines).toHaveLength(2);
+    expect(fb08Lines[0].text).toContain('信任');
+    expect(fb08Lines[1].text).toContain(r01.triggerLine!);
+    expect(getAutoLineIndex(r01, fb08Lines.length)).toBe(1);
+    expect(getNextNodeId(STORY_NODE_MAP.ch4_q08)).toBe('ch4_fb08');
+    expect(getNextNodeId(STORY_NODE_MAP.ch4_fb08)).toBe('ch4_q10');
+    expect(STORY_NODE_MAP.ch4_q10.kind).toBe('narrative');
+    expect(STORY_NODE_MAP.ch4_q10.questionId).toBeUndefined();
+    expect(getNextNodeId(STORY_NODE_MAP.ch4_q10)).toBe('ch4_q11');
+    expect(order).toHaveLength(5);
+    // R01 不会早于 Q08 的初始信任测量触发
+    STORY_NODES.forEach((n) => {
+      if (getAutoCardsForNode(n.id).some((c) => c.id === 'r01')) {
+        expect(order.indexOf(n.id)).toBeGreaterThan(order.indexOf('ch4_q08'));
+      }
+    });
+
+    // 分段正文：预测依据 / 推理过程 / 局限与不确定性，取自当前研究方向，不含后续验证/新证据/修正结果
+    for (const dirId of DIRECTION_ORDER) {
+      const dirCtx = getStoryContext(makeSession({ directionOption: { disease: 'A', drug: 'B', personalized: 'C', basic: 'D' }[dirId] as 'A' | 'B' | 'C' | 'D' }));
+      const dir = dirCtx.direction!;
+      const sections = getResearchArchiveSections(dir);
+      expect(sections.map((s) => s.key)).toEqual(['basis', 'logic', 'limitations']);
+      expect(sections.map((s) => s.label)).toEqual(['预测依据', '推理过程', '局限与不确定性']);
+      expect(sections.every((s) => s.text.length > 10 && s.icon.length > 0)).toBe(true);
+      expect(sections[0].text).toBe(dir.predictionBasis);
+      expect(sections[1].text).toBe(dir.analysisLogic);
+      expect(sections[2].text).toBe(dir.modelLimitations);
+      const joined = sections.map((s) => s.text).join('\n');
+      expect(joined).not.toContain(dir.validationResult);
+      expect(joined).not.toContain(dir.newEvidenceFinding);
+      expect(joined).not.toContain(dir.correctionReport);
+      expect(joined).not.toContain(dir.unexpectedFinding);
+      expect(joined).not.toContain('验证结果');
+      expect(joined).not.toContain('独立验证显示');
+    }
+    // 无方向时安全回退
+    const fallback = getResearchArchiveSections(null);
+    expect(fallback).toHaveLength(3);
+    fallback.forEach((s) => expect(s.text.length).toBeGreaterThan(10));
   });
 });

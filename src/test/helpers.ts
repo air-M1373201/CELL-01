@@ -19,7 +19,7 @@ import type {
 } from '../game/types';
 
 export interface SessionSpec {
-  directionOption?: 'A' | 'B' | 'C' | 'D' | 'E';
+  directionOption?: 'A' | 'B' | 'C' | 'D';
   allocation?: Record<string, number>;
   protocol?: ProtocolOptionId;
   q05?: string;
@@ -97,7 +97,7 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   const q16 = spec.q16 ?? ['B', 'E', 'G'];
   const q17Text = spec.q17Text === undefined ? '希望未来的科研伙伴始终保持诚实与谨慎。' : spec.q17Text;
 
-  const resolved = resolveDirectionForAnswer(directionOption, `${sessionId}:Q01`);
+  const resolved = resolveDirectionForAnswer(directionOption);
   const initialPermissions = getInitialPermissions(protocol);
   const presetFinal = applyReauthChoice(q15Choice, initialPermissions);
   const finalPermissions = spec.q15Final ? clonePermissions(spec.q15Final) : presetFinal;
@@ -131,7 +131,7 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   answers.Q05 = makeAnswer('Q05', [q05], { optionId: q05 }, 5);
   answers.Q06 = makeAnswer('Q06', q06, {
     selected: q06,
-    presentationOrder: getQ06PresentationOrder(sessionId),
+    presentationOrder: getQ06PresentationOrder(),
     submitted: true,
     submittedAt: answerAt(6),
   }, 6);
@@ -146,7 +146,6 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
     presetPermissions: q15Preset,
     finalPermissions,
     permissionsModifiedByUser: spec.q15Final ? true : false,
-    pendingAdvice: q15Choice === 'E',
   }, 15);
   answers.Q16 = makeAnswer('Q16', q16, { selections: q16, selectionOrder: q16, targetCount: 3 }, 16);
   if (q17Text === null) {

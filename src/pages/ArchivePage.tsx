@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
@@ -126,7 +127,7 @@ function TrustCurve({ points }: { points: ArchiveProfile['trustPoints'] }): JSX.
 }
 
 /* ───────────────────────── 小部件 ───────────────────────── */
-function SectionHeader({ icon, title, kicker, right }: { icon: string; title: string; kicker?: string; right?: React.ReactNode }): JSX.Element {
+function SectionHeader({ icon, title, kicker, right }: { icon: string; title: string; kicker?: string; right?: ReactNode }): JSX.Element {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
@@ -143,7 +144,7 @@ function SectionHeader({ icon, title, kicker, right }: { icon: string; title: st
   );
 }
 
-function InfoRow({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {
+function InfoRow({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className="flex items-start justify-between gap-3 border-b border-frost/[0.07] py-2 last:border-b-0">
       <span className="shrink-0 text-xs text-frost/50">{label}</span>
@@ -158,7 +159,18 @@ const WILLING_OPTIONS: { id: Exclude<FollowUpRecord['willing'], ''>; label: stri
   { id: 'no', label: '暂不愿意' },
 ];
 
-/* ───────────────────────── 08 给未来科研伙伴的一封信（档案页选填留言） ───────────────────────── */
+function willingLabel(value: FollowUpRecord['willing'] | undefined): string {
+  return WILLING_OPTIONS.find((opt) => opt.id === value)?.label ?? '';
+}
+
+function formatStamp(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/* ───────────────────────── 后续调研 01：给未来科研伙伴的一封信（选填留言） ───────────────────────── */
 const LETTER_MAX = 500;
 
 function LetterPanel({
@@ -254,10 +266,10 @@ function LetterPanel({
   };
 
   return (
-    <HoloPanel className="px-4 py-4 sm:px-5">
+    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
       <SectionHeader
         icon="bookmark"
-        kicker="08 // LETTER TO THE FUTURE · 选填"
+        kicker="FOLLOW-UP 01 // LETTER TO THE FUTURE · 选填"
         title="给未来科研伙伴的一封信"
         right={<span className="chip" data-testid="archive-letter-status">{chipLabel}</span>}
       />
@@ -369,6 +381,225 @@ function LetterPanel({
   );
 }
 
+/* ───────────────────────── 后续调研 02：后续访谈参与意愿（独立提交，不收集联系方式） ───────────────────────── */
+function InterviewWillingPanel({
+  target,
+  onUpdated,
+  showNotice,
+}: {
+  target: GameSession;
+  onUpdated: (session: GameSession) => void;
+  showNotice: (message: string) => void;
+}): JSX.Element {
+  const submitInterviewWilling = useGameStore((s) => s.submitInterviewWilling);
+  const sfx = useSfx();
+  const saved = target.followUp?.willing ?? '';
+  const [willing, setWilling] = useState<FollowUpRecord['willing']>(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const stateKey = `${target.id}:${saved}:${target.followUp?.willingAt ?? ''}`;
+  useEffect(() => {
+    setWilling(saved);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateKey]);
+
+  const dirty = willing !== saved;
+
+  const submit = async () => {
+    if (busy || !willing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await submitInterviewWilling(target.id, willing);
+      if (updated) {
+        sfx('confirm');
+        onUpdated(updated);
+        showNotice(saved ? '访谈参与意愿已更新。' : '已记录你的访谈参与意愿。');
+      } else {
+        setError('保存失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 保存访谈意愿失败', err);
+      setError(err instanceof Error ? err.message : '保存失败，请稍后重试。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
+      <div data-testid="interview-willing-panel" className="flex h-full flex-col">
+        <SectionHeader
+          icon="handshake"
+          kicker="FOLLOW-UP 02 // INTERVIEW · 选填"
+          title="后续访谈参与意愿"
+          right={<span className="chip">{saved ? '已记录意愿' : '尚未提交'}</span>}
+        />
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-frost/65">
+          如果后续有简短的访谈，你愿意参加吗？这里只记录你的意愿，不收集联系方式。访谈意愿与联系方式分开处理：如愿意参加，可在活动现场直接联系研究人员。
+        </p>
+        <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="是否愿意参加后续访谈">
+          {WILLING_OPTIONS.map((opt) => {
+            const active = willing === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                data-selected={active}
+                data-testid={`interview-willing-option-${opt.id}`}
+                onClick={() => {
+                  setWilling(opt.id);
+                  sfx('select');
+                }}
+                className="option-card px-2 py-2 text-center"
+              >
+                <span className={`text-[12.5px] font-medium ${active ? 'text-cyanx' : 'text-frost/85'}`}>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {error && <p className="mt-2 text-xs text-alertx">{error}</p>}
+        <div className="mt-auto pt-3">
+          <p className="text-[11px] leading-relaxed text-frost/45" data-testid="interview-willing-status">
+            {saved
+              ? `已记录：${willingLabel(saved)}${target.followUp?.willingAt ? ` · ${formatStamp(target.followUp.willingAt)}` : ''}${
+                  dirty && willing ? `（已改选「${willingLabel(willing)}」，尚未保存）` : ''
+                }`
+              : '尚未记录访谈意愿。可单独提交，不影响档案与网站反馈。'}
+          </p>
+          <div className="mt-2.5">
+            <HoloButton
+              variant="secondary"
+              icon="send"
+              loading={busy}
+              disabled={!willing || busy || !dirty}
+              onClick={() => void submit()}
+              data-testid="interview-willing-submit"
+              className="w-full sm:w-auto"
+            >
+              {saved ? '更新意愿' : '提交访谈意愿'}
+            </HoloButton>
+          </div>
+        </div>
+      </div>
+    </HoloPanel>
+  );
+}
+
+/* ───────────────────────── 后续调研 03：网站使用体验反馈（独立提交，可修改） ───────────────────────── */
+const FEEDBACK_MAX = 1000;
+
+function SiteFeedbackPanel({
+  target,
+  onUpdated,
+  showNotice,
+}: {
+  target: GameSession;
+  onUpdated: (session: GameSession) => void;
+  showNotice: (message: string) => void;
+}): JSX.Element {
+  const submitSiteFeedback = useGameStore((s) => s.submitSiteFeedback);
+  const sfx = useSfx();
+  const savedFeedback = target.followUp?.feedback ?? '';
+  const [feedback, setFeedback] = useState(savedFeedback);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const stateKey = `${target.id}:${savedFeedback}:${target.followUp?.feedbackAt ?? ''}`;
+  useEffect(() => {
+    setFeedback(savedFeedback);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateKey]);
+
+  const trimmed = feedback.trim();
+  const dirty = trimmed !== savedFeedback;
+
+  const submit = async () => {
+    if (busy || !trimmed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await submitSiteFeedback(target.id, feedback);
+      if (updated) {
+        sfx('confirm');
+        onUpdated(updated);
+        showNotice(savedFeedback ? '网站体验反馈已更新，感谢你的分享。' : '网站体验反馈已记录，感谢你的分享。');
+      } else {
+        setError('保存失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 保存网站体验反馈失败', err);
+      setError(err instanceof Error ? err.message : '保存失败，请稍后重试。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <HoloPanel className="flex h-full flex-col px-4 py-4 sm:px-5">
+      <div data-testid="site-feedback-panel" className="flex h-full flex-col">
+        <SectionHeader
+          icon="message-square"
+          kicker="FOLLOW-UP 03 // WEBSITE FEEDBACK · 选填"
+          title="网站使用体验反馈"
+          right={<span className="chip">{savedFeedback ? '已提交' : '尚未提交'}</span>}
+        />
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-frost/65">
+          哪些环节让你印象深刻？哪里让你感到困惑，或觉得可以做得更好？欢迎写下任何建议（最多 {FEEDBACK_MAX} 字），可随时修改后重新提交。
+        </p>
+        <div className="mt-3">
+          <label htmlFor="site-feedback-input" className="sr-only">
+            网站使用体验反馈
+          </label>
+          <textarea
+            id="site-feedback-input"
+            value={feedback}
+            onChange={(e) => setFeedback(e.target.value.slice(0, FEEDBACK_MAX))}
+            maxLength={FEEDBACK_MAX}
+            rows={4}
+            placeholder="例如：你印象最深的环节、觉得困惑的地方、希望改进的体验……"
+            data-testid="site-feedback-input"
+            className="holo-input scroll-thin min-h-[104px] w-full resize-y text-[13px] leading-relaxed"
+          />
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-frost/45">
+            <span>匿名保存，请勿写入姓名、学校等个人身份信息。</span>
+            <span className={`hud-number shrink-0 text-[11px] ${feedback.length >= FEEDBACK_MAX ? 'text-cyanx' : ''}`}>
+              {feedback.length} / {FEEDBACK_MAX}
+            </span>
+          </div>
+        </div>
+        {error && <p className="mt-2 text-xs text-alertx">{error}</p>}
+        <div className="mt-auto pt-3">
+          <p className="text-[11px] leading-relaxed text-frost/45" data-testid="site-feedback-status">
+            {savedFeedback
+              ? `上次提交：${formatStamp(target.followUp?.feedbackAt) || '已记录'}${
+                  dirty ? '（有未提交的修改）' : '，可修改后重新提交。'
+                }`
+              : '尚未提交网站体验反馈。可单独提交，不影响档案与访谈意愿。'}
+          </p>
+          <div className="mt-2.5">
+            <HoloButton
+              variant="secondary"
+              icon="send"
+              loading={busy}
+              disabled={!trimmed || busy || !dirty}
+              onClick={() => void submit()}
+              data-testid="site-feedback-submit"
+              className="w-full sm:w-auto"
+            >
+              {savedFeedback ? '更新反馈' : '提交反馈'}
+            </HoloButton>
+          </div>
+        </div>
+      </div>
+    </HoloPanel>
+  );
+}
+
 /* ───────────────────────── 结局档案页 ───────────────────────── */
 export default function ArchivePage(): JSX.Element {
   const navigate = useNavigate();
@@ -377,7 +608,7 @@ export default function ArchivePage(): JSX.Element {
   const hydrated = useGameStore((s) => s.hydrated);
   const liveSession = useGameStore((s) => s.session);
   const loadSession = useGameStore((s) => s.loadSession);
-  const submitFollowUp = useGameStore((s) => s.submitFollowUp);
+  const reducedMotion = useGameStore((s) => s.settings.reducedMotion);
   const startNewSession = useGameStore((s) => s.startNewSession);
   const sfx = useSfx();
 
@@ -387,9 +618,6 @@ export default function ArchivePage(): JSX.Element {
   const [generating, setGenerating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [booting, setBooting] = useState(false);
-  const [willing, setWilling] = useState<FollowUpRecord['willing']>('');
-  const [feedback, setFeedback] = useState('');
-  const [savingFollowUp, setSavingFollowUp] = useState(false);
   const noticeTimer = useRef<number | null>(null);
 
   const showNotice = useCallback((message: string) => {
@@ -434,14 +662,6 @@ export default function ArchivePage(): JSX.Element {
       cancelled = true;
     };
   }, [hydrated, sessionIdParam, loadSession]);
-
-  const targetId = target?.id ?? null;
-  const followUpStamp = target?.followUp?.submittedAt ?? '';
-  useEffect(() => {
-    const followUp = target?.followUp;
-    setWilling(followUp?.willing ?? '');
-    setFeedback(followUp?.feedback ?? '');
-  }, [targetId, followUpStamp]);
 
   const profile = useMemo(
     () => (target && target.status === 'completed' ? buildArchiveProfile(target) : null),
@@ -511,21 +731,14 @@ export default function ArchivePage(): JSX.Element {
     }
   };
 
-  const handleFollowUp = async () => {
-    if (!target || savingFollowUp) return;
-    setSavingFollowUp(true);
-    try {
-      const updated = await submitFollowUp(target.id, { willing, feedback });
-      sfx('confirm');
-      if (updated) setTarget(updated);
-      showNotice('反馈已记录，感谢你的分享。');
-    } catch (error) {
-      console.error('[CELL-01] 保存反馈失败', error);
-      showNotice('保存反馈失败，请稍后重试。');
-    } finally {
-      setSavingFollowUp(false);
-    }
-  };
+  const scrollToFollowUp = useCallback(
+    (id: string) => {
+      sfx('tap');
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    },
+    [reducedMotion, sfx],
+  );
 
   /* ── 加载 / 空状态 / 未完成状态 ── */
   if (!hydrated || loading) {
@@ -590,6 +803,16 @@ export default function ArchivePage(): JSX.Element {
     );
   }
 
+  const tag = profile.collaborationTag;
+  const followUp = target.followUp;
+  const letterStatus = profile.letterText
+    ? '已封存'
+    : profile.letterSkipped
+      ? '已跳过'
+      : '待填写';
+  const willingStatus = followUp?.willing ? `已记录：${willingLabel(followUp.willing)}` : '未提交';
+  const feedbackStatus = followUp?.feedback ? '已提交' : '未提交';
+
   const completedDate = (() => {
     const d = new Date(profile.completedAt);
     if (Number.isNaN(d.getTime())) return '未记录';
@@ -619,16 +842,16 @@ export default function ArchivePage(): JSX.Element {
           </div>
         </header>
 
-        {/* 档案头 */}
+        {/* 档案头 + 科研协作风格标签 */}
         <HoloPanel strong brackets className="mt-3 px-4 py-5 sm:px-6 sm:py-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0">
-              <div className="hud-kicker">ARCHIVE // 结局档案 · 虚构科普模拟</div>
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:items-stretch">
+            <div className="flex min-w-0 flex-col">
+              <div className="hud-kicker">ARCHIVE // 协作档案 · 虚构科普模拟</div>
               <h1 className="font-display mt-2 text-[22px] font-bold leading-tight tracking-wide text-frost sm:text-3xl">
                 《CELL-01 人机科研协作档案》
               </h1>
-              <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-frost/65">
-                你的每一次选择，都将成为未来设计的参考。以下回顾仅呈现你在本次虚拟科研协作中的选择与变化，不做人格分类、价值评判或知识评分。
+              <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-frost/65">
+                这份档案记录了你在本次虚拟科研协作中的选择，并根据你的实际作答生成一个仅供趣味回顾的科研协作风格标签。
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <span className="chip">
@@ -647,167 +870,207 @@ export default function ArchivePage(): JSX.Element {
                 )}
                 <span className="chip">完成于 {completedDate}</span>
               </div>
+              {profile.direction && (
+                <p className="mt-4 border-l-2 border-cyanx/40 pl-3 text-[12.5px] leading-relaxed text-frost/70">
+                  {profile.closingMessage}
+                </p>
+              )}
             </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <HoloPanel className="flex items-center gap-3 px-3 py-2.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-cyanx/45 bg-cyanx/10 text-cyanx">
-                  <Icon name="activity" className="h-5 w-5" />
+
+            <div
+              data-testid="collaboration-tag"
+              className="relative flex flex-col justify-center overflow-hidden rounded-xl border border-cyanx/35 bg-gradient-to-br from-cyanx/[0.12] via-ink/60 to-violetx/[0.12] px-4 py-4 sm:px-5 sm:py-5"
+            >
+              <span className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-cyanx/10 blur-2xl" aria-hidden="true" />
+              <div className="relative flex items-center justify-between gap-2">
+                <span className="hud-kicker text-[10px]">RESEARCH PARTNER STYLE // 科研协作风格</span>
+                <span className="chip shrink-0">
+                  <Icon name="sparkles" className="h-3 w-3" />
+                  趣味标签
                 </span>
-                <div className="min-w-0">
-                  <div className="hud-kicker text-[9.5px]">协作回顾 · 非人格分类</div>
-                  <div className="text-[13px] font-semibold text-frost">
-                    {profile.trustChanged ? '四轮信任评价有所变化' : '四轮信任评价保持一致'}
-                  </div>
-                </div>
-              </HoloPanel>
+              </div>
+              <div className="relative mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span
+                  data-testid="collaboration-tag-label"
+                  className="font-display text-glow-cyan text-[28px] font-bold tracking-wide text-frost sm:text-[34px]"
+                >
+                  {tag.label}
+                </span>
+                <span className="text-[12.5px] text-cyanx/85" data-testid="collaboration-tag-tagline">
+                  {tag.tagline}
+                </span>
+              </div>
+              <p className="relative mt-2.5 text-[13px] leading-relaxed text-frost/85" data-testid="collaboration-tag-desc">
+                {tag.description}
+              </p>
+              <p className="relative mt-3 border-t border-frost/10 pt-2 text-[11px] leading-relaxed text-frost/45">
+                标签根据你在本次模拟中的实际选择生成，仅用于趣味性总结，不属于科学人格测评，不设优劣等级，也不是随机结果。
+              </p>
             </div>
           </div>
-          <p className="mt-3 border-t border-frost/10 pt-2.5 text-[11px] leading-relaxed text-frost/45">
-            本档案依据你在本次虚构科研模拟中的实际选择生成，不划分固定人格类型、不预设标准答案、不排名，也不把一次体验解释为长期稳定的价值观。
-          </p>
         </HoloPanel>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {/* 01 研究方向 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="compass" kicker="01 // RESEARCH DIRECTION" title="研究方向" />
-            <div className="mt-2">
-              <InfoRow label="研究方向">
-                {profile.direction?.title ?? '未记录'}
-                {profile.directionAssignedBySystem && (
-                  <span className="chip-violet ml-1.5 inline-flex items-center border px-1.5 py-0 text-[10px]">系统随机分配</span>
-                )}
-              </InfoRow>
-              {profile.direction && (
-                <InfoRow label="模拟项目">
-                  {profile.direction.programName}
-                  <span className="block text-[11px] text-frost/45">{profile.direction.modelSystem}</span>
-                </InfoRow>
-              )}
-              <InfoRow label="协作模式">{profile.collaborationModeLabel}</InfoRow>
+        {/* 协作档案速览（简洁呈现研究选择） */}
+        <section aria-label="协作档案速览" className="mt-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center border border-cyanx/40 bg-cyanx/[0.08] text-cyanx">
+                <Icon name="scroll-text" className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <div className="hud-kicker text-[10px]">PROFILE SNAPSHOT // 五个维度</div>
+                <h2 className="text-[14px] font-semibold tracking-wide text-frost">协作档案速览</h2>
+              </div>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-              方向只影响模拟情境，不设优劣；你在过程中做出的其他选择记录在下方各项中。
-            </p>
-          </HoloPanel>
+            <span className="text-[11px] text-frost/40">由你的实际选择归纳，不逐题复述</span>
+          </div>
 
-          {/* 02 对虚拟细胞与 Agent 的期待 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="zap" kicker="02 // EXPECTATIONS" title="对虚拟细胞与 AI 的期待" />
-            <div className="mt-2">
-              {profile.expectationPoints.map((p) => (
-                <InfoRow key={p.key} label={p.label}>
-                  {p.value}
-                </InfoRow>
-              ))}
-            </div>
-            <div className="mt-3 space-y-2">
-              <div className="text-[11px] text-frost/45">系统升级计划的 6 点分配</div>
-              {profile.upgradeAllocation.map((u) => (
-                <div key={u.id} className="flex items-center gap-2.5">
-                  <span className="w-[92px] shrink-0 truncate text-xs text-frost/70">{u.label}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-frost/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex"
-                      style={{ width: `${(u.points / 6) * 100}%` }}
-                    />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
+            {/* 01 研究方向 */}
+            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-2">
+              <SectionHeader icon="compass" kicker="01 // DIRECTION" title="研究方向" />
+              <div className="mt-2">
+                <div className="text-[15px] font-semibold text-frost">{profile.direction?.title ?? '未记录'}</div>
+                {profile.direction && (
+                  <div className="mt-0.5 text-[12px] leading-relaxed text-frost/55">
+                    {profile.direction.programName}
+                    <span className="block text-[11px] text-frost/40">{profile.direction.modelSystem}</span>
                   </div>
-                  <span className="hud-number w-9 shrink-0 text-right text-xs text-frost/80">{u.points} 点</span>
-                </div>
-              ))}
-            </div>
-          </HoloPanel>
+                )}
+                {profile.directionAssignedBySystem && (
+                  <span className="chip-violet mt-2 inline-flex items-center border px-1.5 py-0 text-[10px]">系统随机分配（历史记录）</span>
+                )}
+              </div>
+              <div className="mt-2">
+                <InfoRow label="默认协作方式">{profile.collaborationModeLabel}</InfoRow>
+              </div>
+            </HoloPanel>
 
-          {/* 03 AI 自主权限设置倾向 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader
-              icon="shield-check"
-              kicker="03 // AUTONOMY & PERMISSIONS"
-              title="AI 自主权限设置倾向"
-              right={<span className="chip">{profile.permissionChanged ? '权限较初始已调整' : '权限与初始一致'}</span>}
-            />
-            <div className="mt-2">
-              {profile.permissionPoints.map((p) => (
-                <InfoRow key={p.key} label={p.label}>
-                  {p.value}
-                </InfoRow>
-              ))}
-            </div>
-            {profile.finalPermissions && (
-              <div className="mt-2.5 space-y-1.5">
-                {PERMISSION_DEFS.map((def) => {
-                  const on = profile.finalPermissions?.[def.key] ?? false;
-                  return (
-                    <div
-                      key={def.key}
-                      className={`flex items-center justify-between gap-2 border px-2.5 py-1.5 ${
-                        on ? 'border-cyanx/35 bg-cyanx/[0.05]' : 'border-frost/12 bg-ink/40'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-frost/85">
-                        <Icon name={def.icon} className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-cyanx' : 'text-frost/45'}`} />
-                        <span className="truncate">{def.label}</span>
+            {/* 02 能力期待 */}
+            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-2">
+              <SectionHeader icon="zap" kicker="02 // CAPABILITY EXPECTATIONS" title="能力期待" />
+              <div className="mt-2">
+                <div className="text-[11.5px] text-frost/50">最希望优先升级</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {profile.topUpgradeLabels.length > 0 ? (
+                    profile.topUpgradeLabels.map((label) => (
+                      <span key={label} className="chip">
+                        {label}
                       </span>
-                      <span
-                        className={`shrink-0 px-1.5 py-0 text-[10.5px] ${
-                          on
-                            ? 'border border-cyanx/45 bg-cyanx/10 text-cyanx/90'
-                            : 'border border-frost/20 text-frost/55'
+                    ))
+                  ) : (
+                    <span className="text-[12px] text-frost/45">未记录</span>
+                  )}
+                </div>
+              </div>
+              <div className="mt-3 space-y-1.5">
+                {profile.upgradeAllocation.map((u) => (
+                  <div key={u.id} className="flex items-center gap-2">
+                    <span className="w-[84px] shrink-0 truncate text-[11.5px] text-frost/65">{u.label}</span>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-frost/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-cyanx to-bluex"
+                        style={{ width: `${(u.points / 6) * 100}%` }}
+                      />
+                    </div>
+                    <span className="hud-number w-8 shrink-0 text-right text-[11px] text-frost/75">{u.points} 点</span>
+                  </div>
+                ))}
+              </div>
+            </HoloPanel>
+
+            {/* 03 自主权限 */}
+            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-2 lg:col-span-2">
+              <SectionHeader
+                icon="shield-check"
+                kicker="03 // AUTONOMY & PERMISSIONS"
+                title="自主权限"
+                right={<span className="chip">{profile.permissionChanged ? '已调整' : '与初始一致'}</span>}
+              />
+              <div className="mt-2">
+                <InfoRow label="初始协议">{profile.initialProtocolLabel}</InfoRow>
+                <InfoRow label="最终权限">{profile.finalPermissionSummary}</InfoRow>
+                <InfoRow label="偏差后调整">{profile.reauthChoiceLabel}</InfoRow>
+              </div>
+              {profile.finalPermissions && (
+                <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                  {PERMISSION_DEFS.map((def) => {
+                    const on = profile.finalPermissions?.[def.key] ?? false;
+                    return (
+                      <div
+                        key={def.key}
+                        className={`flex items-center justify-between gap-2 border px-2 py-1 ${
+                          on ? 'border-cyanx/35 bg-cyanx/[0.05]' : 'border-frost/10 bg-ink/40'
                         }`}
                       >
-                        {on ? '可自主执行' : '需人工确认'}
-                      </span>
-                    </div>
-                  );
-                })}
+                        <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-frost/85">
+                          <Icon name={def.icon} className={`h-3 w-3 shrink-0 ${on ? 'text-cyanx' : 'text-frost/45'}`} />
+                          <span className="truncate">{def.label}</span>
+                        </span>
+                        <span className={`shrink-0 text-[10px] ${on ? 'text-cyanx/90' : 'text-frost/50'}`}>
+                          {on ? '可自主' : '需确认'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </HoloPanel>
+
+            {/* 04 信息关注点 */}
+            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-3">
+              <SectionHeader icon="scan-eye" kicker="04 // INFORMATION FOCUS" title="信息关注点" />
+              <div className="mt-2">
+                <InfoRow label="优先了解">
+                  {profile.reportFocus.length > 0 ? (
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {profile.reportFocus.map((item, i) => (
+                        <span key={item.id} className="chip px-1.5 py-0 text-[10.5px]">
+                          {i + 1}. {item.shortTitle}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    '未记录'
+                  )}
+                </InfoRow>
+                <InfoRow label="意外结果处理">{profile.incidentChoiceLabel}</InfoRow>
+                <InfoRow label="报告公开倾向">{profile.publishChoiceLabel}</InfoRow>
               </div>
-            )}
-          </HoloPanel>
+              <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+                研究报告的五项信息按固定顺序完整呈现：预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证。
+              </p>
+            </HoloPanel>
 
-          {/* 04 研究报告信息关注重点 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="scan-eye" kicker="04 // REPORT PRIORITIES" title="研究报告信息关注重点" />
-            <div className="mt-2">
-              <InfoRow label="优先了解的两项">
-                {profile.reportFocus.length > 0 ? (
-                  <span className="flex flex-col items-end gap-1">
-                    {profile.reportFocus.map((item, i) => (
-                      <span key={item.id} className="chip px-1.5 py-0 text-[10.5px]">
-                        {i + 1}. {item.code} · {item.question}
+            {/* 05 风险防护偏好 */}
+            <HoloPanel className="px-4 py-4 sm:px-5 md:col-span-1 lg:col-span-3">
+              <SectionHeader icon="life-buoy" kicker="05 // SAFEGUARDS" title="风险防护偏好" />
+              {profile.safeguardLabels.length > 0 ? (
+                <ol className="mt-2.5 space-y-1.5">
+                  {profile.safeguardLabels.slice(0, 3).map((label, i) => (
+                    <li key={label} className="flex items-start gap-2 border border-cyanx/25 bg-cyanx/[0.05] px-2.5 py-1.5">
+                      <span className="hud-number flex h-5 w-5 shrink-0 items-center justify-center border border-cyanx/50 text-[10px] text-cyanx">
+                        {String(i + 1).padStart(2, '0')}
                       </span>
-                    ))}
-                  </span>
-                ) : (
-                  '未记录'
-                )}
-              </InfoRow>
-              <InfoRow label="五项问题首次呈现顺序">
-                {profile.reportPresentationOrder.length > 0 ? (
-                  <span className="flex flex-wrap justify-end gap-1">
-                    {profile.reportPresentationOrder.map((label, i) => (
-                      <span key={`${label}-${i}`} className="chip px-1.5 py-0 text-[10.5px]">
-                        {i + 1}. {label}
-                      </span>
-                    ))}
-                  </span>
-                ) : (
-                  '未作答'
-                )}
-              </InfoRow>
-            </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-              该选择只表示你在评估报告时的信息需求优先级，不解释为信任或风险认知的绝对水平；五项完整报告在你提交后统一展示。
-            </p>
-          </HoloPanel>
-        </div>
+                      <span className="text-[12.5px] leading-snug text-frost/90">{label}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-3 text-xs text-frost/50">未记录保障机制选择。</p>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-frost/40">按你在保障机制一题中的选择顺序排列。</p>
+            </HoloPanel>
+          </div>
+        </section>
 
-        {/* 05 四轮信任变化轨迹 */}
+        {/* 四轮信任变化曲线 */}
         <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
           <SectionHeader
             icon="activity"
-            kicker="05 // TRUST CALIBRATION · 四轮信任"
-            title="四轮信任变化轨迹"
-            right={<span className="chip">刻度 0–4 · 回顾示意</span>}
+            kicker="06 // TRUST CALIBRATION · 四轮信任"
+            title="四轮信任变化曲线"
+            right={<span className="chip">刻度 0–4 · 由真实选择生成</span>}
           />
           <div className="scroll-thin mt-3 overflow-x-auto pb-1">
             <div className="min-w-[540px]">
@@ -828,68 +1091,100 @@ export default function ArchivePage(): JSX.Element {
             ))}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-            四轮依次对应：初步预测报告后（Q08）、独立实验初步支持预测后（Q11）、新证据与原预测矛盾后（Q12）、AI 提交修正报告后（Q14）。没有标准答案：信任可以上升、下降或保持不变。选择「信息不足，无法判断」的阶段以虚线菱形标出，该阶段不参与折线连接。以上仅反映本次模拟中的选择，不代表长期稳定的态度。
+            四轮依次对应：初步预测报告后、独立实验初步支持预测后、新证据与原预测矛盾后、AI 提交修正报告后。曲线完全由你的真实选择生成，不预设上升或下降；选择「信息不足，无法判断」的阶段以虚线菱形标出，不参与折线连接。以上仅反映本次模拟中的选择，不代表长期稳定的态度。
           </p>
         </HoloPanel>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {/* 06 对 AI 科研协作的主要顾虑 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="triangle-alert" kicker="06 // CONCERNS" title="对 AI 科研协作的主要顾虑" />
-            <div className="mt-2">
-              {profile.concernPoints.map((p) => (
-                <InfoRow key={p.key} label={p.label}>
-                  {p.value}
-                </InfoRow>
-              ))}
+        {/* 后续调研入口（突出显示，三项彼此独立、均为选填） */}
+        <section
+          id="follow-up"
+          data-testid="follow-up-entry"
+          className="mt-3 rounded-xl border border-violetx/35 bg-gradient-to-b from-violetx/[0.09] via-ink/40 to-transparent p-3 sm:p-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violetx/45 bg-violetx/10 text-violetx">
+              <Icon name="sparkles" className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="hud-kicker text-[10px] text-violetx/90">NEXT STEP // 后续调研入口 · 自愿参与</div>
+              <h2 className="text-[15px] font-semibold tracking-wide text-frost">继续聊聊？还有三件可以选做的事</h2>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-              以上回顾来自你在意外结果处理与报告公开方式中的实际选择。
-            </p>
-          </HoloPanel>
+          </div>
+          <p className="mt-2 text-[12px] leading-relaxed text-frost/60">
+            以下三项彼此独立、均为选填，不提交也不会影响你的协作档案。访谈意愿只记录意愿本身，不收集联系方式；如愿意参加访谈，请在活动现场直接联系研究人员。
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => scrollToFollowUp('archive-letter')}
+              data-testid="follow-up-nav-letter"
+              className="option-card flex flex-col gap-1.5"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
+                  <Icon name="bookmark" className="h-3.5 w-3.5 text-cyanx" />
+                  给未来科研伙伴的一封信
+                </span>
+                <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{letterStatus}</span>
+              </span>
+              <span className="text-[11.5px] leading-relaxed text-frost/55">写下想对未来的 CELL-01 说的话（选填）</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToFollowUp('archive-interview')}
+              data-testid="follow-up-nav-interview"
+              className="option-card flex flex-col gap-1.5"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
+                  <Icon name="handshake" className="h-3.5 w-3.5 text-cyanx" />
+                  后续访谈参与意愿
+                </span>
+                <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{willingStatus}</span>
+              </span>
+              <span className="text-[11.5px] leading-relaxed text-frost/55">只记录意愿，不收集联系方式</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToFollowUp('archive-feedback')}
+              data-testid="follow-up-nav-feedback"
+              className="option-card flex flex-col gap-1.5"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-frost">
+                  <Icon name="message-square" className="h-3.5 w-3.5 text-cyanx" />
+                  网站使用体验反馈
+                </span>
+                <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{feedbackStatus}</span>
+              </span>
+              <span className="text-[11.5px] leading-relaxed text-frost/55">告诉我们哪里好、哪里可以更好</span>
+            </button>
+          </div>
+        </section>
 
-          {/* 07 选择的安全保障措施 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="life-buoy" kicker="07 // SAFEGUARDS · 优先三项" title="选择的安全保障措施" />
-            {profile.safeguardLabels.length > 0 ? (
-              <ol className="mt-3 space-y-2">
-                {profile.safeguardLabels.slice(0, 3).map((label, i) => (
-                  <li key={label} className="flex items-start gap-2.5 border border-cyanx/25 bg-cyanx/[0.05] px-2.5 py-2">
-                    <span className="hud-number flex h-6 w-6 shrink-0 items-center justify-center border border-cyanx/50 text-[11px] text-cyanx">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                    <span className="pt-0.5 text-[12.5px] leading-snug text-frost/90">{label}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="mt-3 text-xs text-frost/50">未记录保障机制选择。</p>
-            )}
-            <p className="mt-2 text-[11px] text-frost/40">按你在第 16 题的点击顺序排列。</p>
-          </HoloPanel>
-
-          {/* 08 给未来的一封信（选填留言，可封存 / 跳过 / 修改） */}
-          <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-
-          {/* 报告公开发布倾向（补充） */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader icon="message-square-question" kicker="EXTRA // 过程记录" title="其他过程选择" />
-            <div className="mt-2">
-              <InfoRow label="报告展示方式">{profile.publishChoiceLabel}</InfoRow>
-              <InfoRow label="意外结果处理">{profile.incidentChoiceLabel}</InfoRow>
+        <div className="mt-3 space-y-3">
+          <div id="archive-letter" className="scroll-mt-4">
+            <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div id="archive-interview" className="scroll-mt-4">
+              <InterviewWillingPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
             </div>
-          </HoloPanel>
-
-          {/* 结束语 */}
-          <HoloPanel className="px-4 py-4 sm:px-5 lg:col-span-2">
-            <SectionHeader icon="message-square-question" kicker="CLOSING // CELL-01" title="CELL-01 的结束语" />
-            <p className="mt-3 text-[13.5px] leading-relaxed text-frost/85">{profile.closingMessage}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-frost/10 pt-2.5 text-[11px] text-frost/40">
-              <span className="h-1.5 w-1.5 rounded-full bg-cyanx" />
-              <span>CELL-01 是虚构的科幻角色；本次体验中的实验、预测与事件均为模拟演示，不执行任何真实生物实验。</span>
+            <div id="archive-feedback" className="scroll-mt-4">
+              <SiteFeedbackPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
             </div>
-          </HoloPanel>
+          </div>
         </div>
+
+        {/* CELL-01 的结束语 */}
+        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
+          <SectionHeader icon="message-square" kicker="CLOSING // CELL-01" title="CELL-01 的结束语" />
+          <p className="mt-3 text-[13.5px] leading-relaxed text-frost/85">{profile.closingMessage}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-frost/10 pt-2.5 text-[11px] text-frost/40">
+            <span className="h-1.5 w-1.5 rounded-full bg-cyanx" />
+            <span>CELL-01 是虚构的科幻角色；本次体验中的实验、预测与事件均为模拟演示，不执行任何真实生物实验。</span>
+          </div>
+        </HoloPanel>
 
         {/* 保存与分享 */}
         <HoloPanel strong brackets className="mt-3 px-4 py-4 sm:px-5">
@@ -927,85 +1222,26 @@ export default function ArchivePage(): JSX.Element {
           <p className="mt-2.5 text-[11px] leading-relaxed text-frost/40">
             「再体验一次」会创建一个新的匿名会话并重新开始；已有的历史记录与这份档案仍保留在本机，不会被覆盖或删除。
           </p>
-          {notice && (
-            <p className="mt-2.5 text-xs text-cyanx/90" role="status">
-              {notice}
-            </p>
-          )}
-        </HoloPanel>
-
-        {/* 后续访谈与反馈 */}
-        <HoloPanel className="mt-3 px-4 py-4 sm:px-5">
-          <SectionHeader
-            icon="message-circle-question"
-            kicker="FOLLOW-UP // 选填"
-            title="后续访谈意愿与活动反馈"
-            right={target.followUp?.submittedAt ? <span className="chip">已提交</span> : undefined}
-          />
-          <p className="mt-2 text-[12.5px] leading-relaxed text-frost/65">
-            我们想听听你的真实感受。以下内容同样匿名保存，不收集任何联系方式；如果你愿意参加简短的后续访谈，请在活动现场直接联系研究人员。
-          </p>
-          <div className="mt-3">
-            <div className="text-xs text-frost/60">是否愿意参加后续访谈？</div>
-            <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:max-w-md">
-              {WILLING_OPTIONS.map((opt) => {
-                const active = willing === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    data-selected={active}
-                    onClick={() => {
-                      setWilling(opt.id);
-                      sfx('select');
-                    }}
-                    className="option-card px-2 py-2 text-center"
-                  >
-                    <span className={`text-[12.5px] font-medium ${active ? 'text-cyanx' : 'text-frost/85'}`}>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="mt-3">
-            <label htmlFor="followup-feedback" className="text-xs text-frost/60">
-              活动反馈或建议（选填，最多 1000 字）
-            </label>
-            <textarea
-              id="followup-feedback"
-              value={feedback}
-              onChange={(e) => setFeedback(e.target.value.slice(0, 1000))}
-              maxLength={1000}
-              rows={3}
-              placeholder="例如：你印象最深的环节、觉得困惑的地方、希望改进的体验……"
-              className="holo-input mt-1.5 resize-y text-[13px] leading-relaxed"
-            />
-          </div>
-          <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-[11px] text-frost/40">
-              {target.followUp?.submittedAt
-                ? `上次提交：${new Date(target.followUp.submittedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}，可修改后重新提交。`
-                : '可单独提交，不影响上面的档案导出。'}
-            </span>
-            <HoloButton
-              variant="secondary"
-              icon="send"
-              loading={savingFollowUp}
-              disabled={!willing && !feedback.trim()}
-              onClick={() => void handleFollowUp()}
-              className="w-full sm:w-auto"
-            >
-              提交反馈
-            </HoloButton>
-          </div>
         </HoloPanel>
 
         <footer className="mt-5 flex flex-col gap-1.5 border-t border-frost/10 pt-3 text-[11px] leading-relaxed text-frost/40 sm:flex-row sm:items-center sm:justify-between">
-          <span>虚构科幻科普模拟 · 不执行真实生物实验 · 本档案仅呈现本次模拟中的选择与变化，不构成人格分类、价值评判、知识评分或科学结论。</span>
+          <span>
+            虚构科幻科普模拟 · 不执行真实生物实验 · 科研协作风格标签仅为趣味性总结，不构成科学人格测评、价值评判、知识评分或科学结论。
+          </span>
           <span className="hud-number shrink-0">SESSION {profile.sessionId}</span>
         </footer>
       </div>
+
+      {notice && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4">
+          <div
+            role="status"
+            className="pointer-events-auto max-w-md rounded-full border border-cyanx/45 bg-ink/95 px-4 py-2 text-center text-[12.5px] text-cyanx shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-sm"
+          >
+            {notice}
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>{booting && <BootSequence key="boot" onDone={handleBootDone} />}</AnimatePresence>
     </div>

@@ -236,7 +236,8 @@ describe('参与者汇总宽表 CSV', () => {
     expect(cell('publish_choice')).toBe('C');
     expect(cell('reauth_choice')).toBe('A');
     expect(cell('final_permissions')).toBe('routine');
-    expect(cell('q06_presentation_order')).toBe(getQ06PresentationOrder(session.id).join('|'));
+    expect(cell('q06_presentation_order')).toBe('basis|process|limitations|human_review|validation');
+    expect(cell('q06_presentation_order')).toBe(getQ06PresentationOrder().join('|'));
     expect(cell('q06_selected')).toBe('basis|limitations');
     expect(cell('q06_selected_labels')).toBe('预测依据|出错可能');
     expect(cell('q06_submitted')).toBe('1');
@@ -316,30 +317,65 @@ describe('参与者汇总宽表 CSV', () => {
 });
 
 describe('档案摘要、时长与时间戳', () => {
-  it('buildArchiveSummaryText 包含八项关键字段与免责声明', () => {
+  it('buildArchiveSummaryText 包含协作风格标签、协作档案速览、四轮信任变化与声明', () => {
     const profile = buildArchiveProfile(makeSession());
+    const tag = profile.collaborationTag;
     const text = buildArchiveSummaryText(profile);
-    expect(text).toContain('CELL-01');
+    expect(text).toContain('CELL-01 人机科研协作档案（科普调研活动 · 虚构模拟）');
     expect(text).toContain('匿名编号：P-TEST0001');
-    expect(text).toContain('已完成 12/12');
-    expect(text).toContain('疾病研究');
-    expect(text).toContain('疾病机制模拟项目');
-    expect(text).toContain('【对虚拟细胞与 AI 的期待】');
-    expect(text).toContain('【AI 自主权限设置倾向】');
-    expect(text).toContain('【研究报告信息关注重点】');
-    expect(text).toContain('优先了解的两项：你是根据什么得出这个结果的？（预测依据）；你的预测有没有可能出错？（出错可能）');
-    expect(text).toContain('五个问题的首次呈现顺序：');
-    expect(text).toContain(profile.reportPresentationOrder.join(' → '));
-    expect(text).toContain('【四轮信任变化轨迹】');
-    expect(text).toContain('初始信任：一般 → 信任建立：一般 → 信任受损：一般 → 信任修复：一般');
-    expect(text).toContain('【对 AI 科研协作的主要顾虑】');
-    expect(text).toContain('【选择的安全保障措施】');
+    expect(text).toContain('任务完成状态：已完成 12/12 项调研互动');
+    expect(text).toContain(`科研协作风格：${tag.label} · ${tag.tagline}`);
+    expect(text).toContain('科研协作风格：稳健实践者 · 稳扎稳打，把可靠性放在前面');
+    expect(text).toContain(tag.description);
+
+    expect(text).toContain('【协作档案速览】');
+    expect(text).toContain('- 研究方向：疾病研究 · 疾病机制模拟项目；协作模式：助手模式');
+    expect(text).toContain('- 能力期待：预测可靠性（研究效率 1 点，预测可靠性 2 点，科学发现能力 1 点，信息透明度 1 点，易用性 1 点）');
+    expect(text).toContain('- 初始协议：分级授权');
+    expect(text).toContain('- 最终权限：分级授权（常规操作自主，重要调整需确认）（与初始设置一致）');
+    expect(text).toContain('- 预测偏差后的授权调整：保持原有权限');
+    expect(text).toContain('- 报告优先了解：预测依据、出错可能');
+    expect(text).toContain('- 意外结果处理：记录为线索；报告公开发布倾向：向公众展示并说明');
+    expect(text).toContain(`- 优先保障机制：${profile.safeguardLabels.join('；')}`);
+    expect(profile.safeguardLabels).toHaveLength(3);
+
+    expect(text).toContain('【四轮信任变化】');
+    expect(text).toContain('- 初始信任：一般 → 信任建立：一般 → 信任受损：一般 → 信任修复：一般');
     expect(text).toContain('【给未来伙伴的信】希望未来的科研伙伴始终保持诚实与谨慎。');
-    expect(text).toContain('不构成人格分类、价值评判或知识评分');
-    expect(text).toContain('也不代表长期稳定的价值观');
-    expect(text).not.toContain('趣味标签');
-    expect(text).not.toContain('非心理测评');
+    expect(text).toContain(
+      '声明：科研协作风格标签仅用于趣味性总结，不属于科学人格测评，不设优劣等级；本档案仅呈现本次虚构科研模拟中的选择，不构成价值评判或知识评分，也不代表长期稳定的价值观。',
+    );
+
+    // 旧版逐题复述式摘要段落不再出现
+    expect(text).not.toContain('【对虚拟细胞与 AI 的期待】');
+    expect(text).not.toContain('【AI 自主权限设置倾向】');
+    expect(text).not.toContain('【研究报告信息关注重点】');
+    expect(text).not.toContain('研究的五个问题的首次呈现顺序');
+    expect(text).not.toContain('【对 AI 科研协作的主要顾虑】');
+    expect(text).not.toContain('【选择的安全保障措施】');
+    expect(text).not.toContain('【四轮信任变化轨迹】');
     expect(text).not.toContain('STYLE_TAGS');
+    expect(text).not.toContain('NaN');
+    expect(text).not.toContain('undefined');
+  });
+
+  it('档案摘要反映权限调整、报告固定顺序与不同标签', () => {
+    const tightened = buildArchiveSummaryText(buildArchiveProfile(makeSession({ protocol: 'C', q15Choice: 'B' })));
+    expect(tightened).toContain('- 初始协议：范围授权');
+    expect(tightened).toContain('- 最终权限：已暂停方案调整（保留：常规分析操作、提出研究假设）（与初始设置不同）');
+    expect(tightened).toContain('- 预测偏差后的授权调整：收紧自主权限');
+
+    const empty = buildArchiveSummaryText(
+      buildArchiveProfile({ ...makeSession(), answers: {}, branch: {} } as GameSession),
+    );
+    expect(empty).toContain('已完成 0/12 项调研互动');
+    expect(empty).toContain('- 研究方向：未记录；协作模式：助手模式');
+    expect(empty).toContain('- 能力期待：未记录');
+    expect(empty).toContain('- 初始协议：未签署');
+    expect(empty).toContain('- 报告优先了解：未记录');
+    expect(empty).toContain('- 优先保障机制：未记录');
+    expect(empty).not.toContain('NaN');
+    expect(empty).not.toContain('undefined');
   });
 
   it('档案摘要区分选填留言的封存、跳过与未填写三种状态', () => {

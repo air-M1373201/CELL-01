@@ -76,6 +76,11 @@ export function ConsentPanel(): JSX.Element {
       title: '数据用途',
       text: '数据仅用于 iGEM 团队科普调研的统计分析，不用于商业用途；本体验为虚构科幻模拟，不执行真实实验。',
     },
+    {
+      icon: 'book-open',
+      title: '阅读辅助',
+      text: '剧情中出现的科普卡片与科研档案会自动收入「科普箱」，可随时打开重看，不影响当前剧情与作答。',
+    },
   ];
 
   return (
@@ -85,7 +90,7 @@ export function ConsentPanel(): JSX.Element {
           <Icon name="fingerprint" className="h-[18px] w-[18px] text-cyanx/85" />
           <h2 className="text-[16px] font-semibold text-frost">连接前说明</h2>
         </div>
-        <span className="text-[11.5px] text-frost/45">约 6–9 分钟</span>
+        <span className="text-[11.5px] text-frost/45">约 5–7 分钟</span>
       </div>
 
       <ul className="mt-4 space-y-3.5">
@@ -125,7 +130,7 @@ export function InvitationsChoice(): JSX.Element {
   const { guard, submitting, error } = useSubmitGuard();
 
   useEffect(() => {
-    const dir = selected && selected !== 'E' ? (DIRECTION_OPTION_MAP[selected] as DirectionId | undefined) : undefined;
+    const dir = selected ? (DIRECTION_OPTION_MAP[selected] as DirectionId | undefined) : undefined;
     setPreview({ selectedOptionId: selected, directionId: dir });
   }, [selected, setPreview]);
 
@@ -141,9 +146,6 @@ export function InvitationsChoice(): JSX.Element {
       await answerQuestion('Q01', { optionIds: [selected] });
     });
 
-  const main = question.options.filter((o) => o.id !== 'E');
-  const randomOpt = question.options.find((o) => o.id === 'E');
-
   return (
     <InteractionFrame
       question={question}
@@ -155,17 +157,13 @@ export function InvitationsChoice(): JSX.Element {
             disabled={!selected}
             loading={submitting}
             onClick={() => void submit()}
-            hint={
-              selected === 'E'
-                ? '系统会随机分配一个研究方向，并围绕该方向展开同样完整的后续流程。'
-                : '确认后，后续的报告与事件将围绕所选方向展开；所有方向都经历相同的验证流程。'
-            }
+            hint="确认后，后续的报告与事件将围绕所选方向展开；所有方向都经历相同的验证流程。"
           />
         </>
       }
     >
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {main.map((opt) => (
+        {question.options.map((opt) => (
           <SelectableCard
             key={opt.id}
             icon={opt.icon ?? 'dna'}
@@ -176,17 +174,6 @@ export function InvitationsChoice(): JSX.Element {
           />
         ))}
       </div>
-      {randomOpt && (
-        <div className="mt-2">
-          <SelectableCard
-            icon={randomOpt.icon ?? 'shuffle'}
-            title={randomOpt.title ?? randomOpt.label}
-            description={randomOpt.description}
-            selected={selected === randomOpt.id}
-            onClick={() => pick(randomOpt.id)}
-          />
-        </div>
-      )}
     </InteractionFrame>
   );
 }

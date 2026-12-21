@@ -41,10 +41,8 @@ describe('作答校验与记录生成', () => {
     expect(() => build('Q01', { optionIds: ['Z'] })).toThrow('请选择一个研究方向。');
     expect(() => build('Q01', {})).toThrow('请选择一个研究方向。');
 
-    const e = build('Q01', { optionIds: ['E'] });
-    expect(e.branchAfter.directionId).toBe(build('Q01', { optionIds: ['E'] }).branchAfter.directionId);
-    expect(e.branchAfter.directionAssignedBySystem).toBe(true);
-    expect(e.answer.optionLabels).toEqual(['暂无明确偏好，由系统随机分配。']);
+    // 已删除的“系统随机分配”选项 E 不再被接受
+    expect(() => build('Q01', { optionIds: ['E'] })).toThrow('请选择一个研究方向。');
   });
 
   it('Q02：必须分配完 6 个升级点，记录投入区域与最高区域', () => {
@@ -80,6 +78,8 @@ describe('作答校验与记录生成', () => {
     expect(q04.branchAfter.collaborationMode).toBeUndefined();
     expect(q04.answer.answerData).toMatchObject({ protocol: 'C', effectiveLabel: '范围授权' });
     expect(() => build('Q04', { optionIds: ['E'] })).toThrow('请选择一种权限协议。');
+    // 已下线的旧协议 D 不再被接受
+    expect(() => build('Q04', { optionIds: ['D'] })).toThrow('请选择一种权限协议。');
 
     const q05 = build('Q05', { optionIds: ['D'] });
     expect(q05.answer.optionIds).toEqual(['D']);
@@ -106,12 +106,12 @@ describe('作答校验与记录生成', () => {
     expect(ok.answer.answerText).toBe('');
     expect(ok.answer.answerData).toEqual({
       selected: ['validation', 'basis'],
-      presentationOrder: getQ06PresentationOrder(SESSION_ID),
+      presentationOrder: getQ06PresentationOrder(),
       submitted: true,
       submittedAt: AT,
     });
     const order = ok.answer.answerData.presentationOrder as string[];
-    expect(order).toHaveLength(5);
+    expect(order).toEqual(['basis', 'process', 'limitations', 'human_review', 'validation']);
     expect([...order].sort()).toEqual(['basis', 'human_review', 'limitations', 'process', 'validation']);
     expect(ok.answer.optionLabels).toEqual([
       '这个结果在真实实验中得到证实了吗？',
@@ -138,7 +138,7 @@ describe('作答校验与记录生成', () => {
     expect(() => build('Q12', { optionIds: [] })).toThrow('请选择你的信任判断。');
   });
 
-  it('Q15：预设调整、手动微调与等待专业建议', () => {
+  it('Q15：预设调整与手动微调，已删除的等待建议选项 E 报错', () => {
     const initC = branch({ initialProtocol: 'C', initialPermissions: getInitialPermissions('C') });
     const tighten = build('Q15', { optionIds: ['B'] }, initC);
     expect(tighten.branchAfter.reauthChoice).toBe('B');
@@ -147,8 +147,8 @@ describe('作答校验与记录生成', () => {
       choice: 'B',
       originalProtocol: 'C',
       permissionsModifiedByUser: false,
-      pendingAdvice: false,
     });
+    expect('pendingAdvice' in tighten.answer.answerData).toBe(false);
 
     const custom = { routine: true, hypothesis: false, plan: false };
     const modified = build('Q15', { optionIds: ['C'], answerData: { finalPermissions: custom } }, initC);
@@ -159,10 +159,14 @@ describe('作答校验与记录生成', () => {
     expect(bogus.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: false });
     expect(bogus.answer.answerData.permissionsModifiedByUser).toBe(false);
 
-    const wait = build('Q15', { optionIds: ['E'] }, branch({ initialProtocol: 'B', initialPermissions: getInitialPermissions('B') }));
-    expect(wait.answer.answerData.pendingAdvice).toBe(true);
-    expect(wait.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: false, plan: false });
+    // 选项 D：暂停方案调整权限
+    const pause = build('Q15', { optionIds: ['D'] }, initC);
+    expect(pause.branchAfter.reauthChoice).toBe('D');
+    expect(pause.answer.optionLabels).toEqual(['暂停AI自主调整虚拟研究方案的权限。']);
+    expect(pause.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: false });
+    expect('pendingAdvice' in pause.answer.answerData).toBe(false);
 
+    expect(() => build('Q15', { optionIds: ['E'] }, initC)).toThrow('请选择一种权限调整方案。');
     // 未设置初始协议时回退为 A
     const fallback = build('Q15', { optionIds: ['A'] });
     expect(fallback.answer.answerData.originalProtocol).toBe('A');
@@ -171,13 +175,15 @@ describe('作答校验与记录生成', () => {
   });
 
   it('Q16：必须恰好选择三项并保留顺序', () => {
-    const ok = build('Q16', { optionIds: ['H', 'A', 'D', 'A', 'bad'] });
-    expect(ok.answer.optionIds).toEqual(['H', 'A', 'D']);
-    expect(ok.answer.answerData).toMatchObject({ selectionOrder: ['H', 'A', 'D'], targetCount: 3 });
-    expect(ok.answer.optionLabels[0]).toBe('其他或暂不确定。');
+    const ok = build('Q16', { optionIds: ['G', 'A', 'D', 'A', 'bad'] });
+    expect(ok.answer.optionIds).toEqual(['G', 'A', 'D']);
+    expect(ok.answer.answerData).toMatchObject({ selectionOrder: ['G', 'A', 'D'], targetCount: 3 });
+    expect(ok.answer.optionLabels[0]).toBe('技术公平性与公众可及性保障。');
     expect(() => build('Q16', { optionIds: ['A', 'B'] })).toThrow('请选择恰好三项保障机制。');
     expect(() => build('Q16', { optionIds: ['A', 'B', 'C', 'D'] })).toThrow('请选择恰好三项保障机制。');
     expect(() => build('Q16', { optionIds: ['A', 'A', 'B'] })).toThrow('请选择恰好三项保障机制。');
+    // 已下线的旧选项 H 不再被接受
+    expect(() => build('Q16', { optionIds: ['A', 'B', 'H'] })).toThrow('请选择恰好三项保障机制。');
   });
 
   it('Q17：开放题可跳过，文本去空格并限制 500 字', () => {
@@ -282,8 +288,8 @@ describe('调研记录与用时', () => {
     expect(computeTotalElapsed({ startedAt: 'not-a-date', createdAt: 'bad' }, base)).toBe(0);
   });
 
-  it('初始协议 D 与 A 的权限一致', () => {
-    const protocols: ProtocolOptionId[] = ['A', 'D'];
+  it('已下线的旧协议 D 安全回退为逐次确认，与 A 一致', () => {
+    const protocols: ProtocolOptionId[] = ['A', 'D' as ProtocolOptionId];
     protocols.forEach((p) => expect(getInitialPermissions(p)).toEqual({ routine: false, hypothesis: false, plan: false }));
   });
 });

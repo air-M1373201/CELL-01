@@ -12,6 +12,7 @@ import {
   getInitialPermissions,
   getReauthOption,
   getUpgradeSummary,
+  permissionCount,
   permissionSummary,
   permissionsEqual,
   resolveCollaborationMode,
@@ -22,6 +23,8 @@ import type {
   ArchivePoint,
   ArchiveProfile,
   BranchState,
+  CollaborationTag,
+  CollaborationTagId,
   GameSession,
   PermissionSet,
   TrustOptionId,
@@ -52,13 +55,265 @@ function q06PresentationIds(session: GameSession): string[] {
   return REPORT_INFO_ITEMS.map((item) => item.id);
 }
 
+type TrustPoints = ArchiveProfile['trustPoints'];
+
+function buildTrustPoints(session: GameSession): TrustPoints {
+  return TRUST_STAGES.map((stage) => {
+    const ans = session.answers[stage.questionId];
+    const optionId = (ans?.optionIds[0] as TrustOptionId | undefined) ?? null;
+    const opt = getTrustOption(optionId);
+    return {
+      stageKey: stage.key,
+      label: stage.label,
+      shortLabel: stage.shortLabel,
+      optionId,
+      score: opt?.score ?? null,
+      trustLabel: opt?.label ?? '未记录',
+    };
+  });
+}
+
+/* ───────────────────────── 科研协作人格标签（趣味性总结，非科学人格测评） ───────────────────────── */
+
+export const COLLABORATION_TAG_META: Record<
+  CollaborationTagId,
+  { label: string; tagline: string; closing: string }
+> = {
+  'cautious-verifier': {
+    label: '谨慎求证者',
+    tagline: '先看见证据，再交出权限',
+    closing: '你更愿意先看见证据、再交出权限，是团队里让人放心的“先验证、再相信”型伙伴。',
+  },
+  'open-explorer': {
+    label: '开放探索者',
+    tagline: '对未知保持好奇，也愿意给新工具空间',
+    closing: '你对未知保持好奇，愿意给新工具施展的空间，也期待技术能惠及更多人。',
+  },
+  'human-ai-collaborator': {
+    label: '人机协同派',
+    tagline: '分工清楚，边走边校准',
+    closing: '你习惯在授权与监督之间找平衡，让人类判断与 AI 能力各司其职。',
+  },
+  'rational-supervisor': {
+    label: '理性监督者',
+    tagline: '握好缰绳，把责任说清楚',
+    closing: '你看重人的监督与责任边界，相信清晰的分工比单纯的信任更可靠。',
+  },
+  'innovation-pioneer': {
+    label: '创新先行者',
+    tagline: '敢把方向盘多交给 AI 一点',
+    closing: '你愿意让 AI 多走一步，用更充分的授权换取更快的探索速度。',
+  },
+  'steady-practitioner': {
+    label: '稳健实践者',
+    tagline: '稳扎稳打，把可靠性放在前面',
+    closing: '你更看重可靠、实用与循序渐进，让每一步都踏实可检验。',
+  },
+};
+
+/** 分数相同时的确定性优先级（固定顺序，无随机成分） */
+export const COLLABORATION_TAG_PRIORITY: CollaborationTagId[] = [
+  'cautious-verifier',
+  'innovation-pioneer',
+  'rational-supervisor',
+  'open-explorer',
+  'steady-practitioner',
+  'human-ai-collaborator',
+];
+
+export type CollaborationTagScores = Record<CollaborationTagId, number>;
+
+/** 根据实际作答计算六个标签的得分与最终标签（规则公开、可解释、无随机） */
+export function scoreCollaborationTag(session: GameSession): {
+  id: CollaborationTagId;
+  scores: CollaborationTagScores;
+} {
+  const ans = session.answers;
+  const allocation = (ans.Q02?.answerData.allocation as Record<string, number> | undefined) ?? {};
+  const a = (key: string) => Number(allocation[key] ?? 0);
+  const maxAlloc = Math.max(0, a('efficiency'), a('reliability'), a('discovery'), a('transparency'), a('usability'));
+  const isTop = (key: string) => maxAlloc > 0 && a(key) === maxAlloc;
+
+  const initialProtocol = session.branch.initialProtocol ?? null;
+  const finalPermissions = buildFinalPermissions(session.branch);
+  const pf = finalPermissions ? permissionCount(finalPermissions) : 0;
+  const reauth = ans.Q15?.optionIds[0] ?? '';
+  const q05 = ans.Q05?.optionIds[0] ?? '';
+  const q07 = ans.Q07?.optionIds[0] ?? '';
+  const q06 = q06SelectedIds(session);
+  const q16 = ans.Q16?.optionIds ?? [];
+
+  const trustPoints = buildTrustPoints(session);
+  const scoredTrust = trustPoints.map((p) => p.score).filter((v): v is number => v !== null);
+  const avgTrust = scoredTrust.length > 0 ? scoredTrust.reduce((s, v) => s + v, 0) / scoredTrust.length : null;
+  const trustRange = scoredTrust.length >= 2 ? Math.max(...scoredTrust) - Math.min(...scoredTrust) : null;
+
+  const scores: CollaborationTagScores = {
+    'cautious-verifier': 0,
+    'open-explorer': 0,
+    'human-ai-collaborator': 0,
+    'rational-supervisor': 0,
+    'innovation-pioneer': 0,
+    'steady-practitioner': 0,
+  };
+
+  // 谨慎求证者：低授权、重视验证与可靠性
+  scores['cautious-verifier'] += initialProtocol === 'A' ? 2 : initialProtocol === 'B' ? 1 : 0;
+  scores['cautious-verifier'] += pf === 0 ? 2 : pf === 1 ? 1 : 0;
+  if (reauth === 'B' || reauth === 'D') scores['cautious-verifier'] += 2;
+  if (q16.includes('A')) scores['cautious-verifier'] += 2;
+  if (q16.includes('C')) scores['cautious-verifier'] += 1;
+  if (isTop('reliability')) scores['cautious-verifier'] += 2;
+  else if (isTop('transparency')) scores['cautious-verifier'] += 1;
+  if (q06.includes('limitations') || q06.includes('validation')) scores['cautious-verifier'] += 1;
+  if (q07 === 'A') scores['cautious-verifier'] += 1;
+  if (q05 === 'A' || q05 === 'D') scores['cautious-verifier'] += 1;
+  if (avgTrust !== null && avgTrust <= 2) scores['cautious-verifier'] += 1;
+
+  // 开放探索者：重视科学发现、开放透明与公众可及
+  scores['open-explorer'] += isTop('discovery') ? 3 : a('discovery') >= 2 ? 1 : 0;
+  if (initialProtocol === 'C' || pf === 3) scores['open-explorer'] += 2;
+  if (reauth === 'C' || reauth === 'A') scores['open-explorer'] += 1;
+  if (q05 === 'B' || q05 === 'C') scores['open-explorer'] += 1;
+  if (q07 === 'C') scores['open-explorer'] += 2;
+  if (q16.includes('G')) scores['open-explorer'] += 1;
+  if (q16.includes('B')) scores['open-explorer'] += 1;
+  if (q06.includes('basis') || q06.includes('process')) scores['open-explorer'] += 1;
+  if (avgTrust !== null && avgTrust >= 3) scores['open-explorer'] += 1;
+
+  // 人机协同派：分级授权、保持原协议、重视易用与透明
+  if (initialProtocol === 'B') scores['human-ai-collaborator'] += 3;
+  if (reauth === 'A') scores['human-ai-collaborator'] += 2;
+  if (isTop('usability')) scores['human-ai-collaborator'] += 2;
+  else if (isTop('efficiency')) scores['human-ai-collaborator'] += 1;
+  if (isTop('transparency')) scores['human-ai-collaborator'] += 1;
+  if (q16.includes('B')) scores['human-ai-collaborator'] += 1;
+  if (q16.includes('C')) scores['human-ai-collaborator'] += 1;
+  if (q05 === 'B' || q05 === 'D') scores['human-ai-collaborator'] += 1;
+  if (q07 === 'B' || q07 === 'C') scores['human-ai-collaborator'] += 1;
+  if (pf >= 1 && pf <= 2) scores['human-ai-collaborator'] += 1;
+  if (avgTrust !== null && avgTrust >= 2.5) scores['human-ai-collaborator'] += 1;
+
+  // 理性监督者：强调人工监督、责任划分与错误修正
+  if (q16.includes('C')) scores['rational-supervisor'] += 2;
+  if (q16.includes('F')) scores['rational-supervisor'] += 2;
+  if (q16.includes('D')) scores['rational-supervisor'] += 1;
+  if (q16.includes('A')) scores['rational-supervisor'] += 1;
+  if (q07 === 'B' || q07 === 'D') scores['rational-supervisor'] += 2;
+  if (q05 === 'D') scores['rational-supervisor'] += 2;
+  if (reauth === 'B' || reauth === 'D') scores['rational-supervisor'] += 2;
+  if (q06.includes('process')) scores['rational-supervisor'] += 1;
+  if (q06.includes('human_review')) scores['rational-supervisor'] += 1;
+  if (q06.includes('limitations')) scores['rational-supervisor'] += 1;
+  if (initialProtocol === 'A') scores['rational-supervisor'] += 1;
+
+  // 创新先行者：高授权、继续探索、追求效率与发现
+  if (initialProtocol === 'C') scores['innovation-pioneer'] += 3;
+  if (reauth === 'C') scores['innovation-pioneer'] += 3;
+  if (pf === 3) scores['innovation-pioneer'] += 2;
+  if (q05 === 'C') scores['innovation-pioneer'] += 2;
+  if (isTop('discovery')) scores['innovation-pioneer'] += 2;
+  if (isTop('efficiency')) scores['innovation-pioneer'] += 2;
+  if (q07 === 'C') scores['innovation-pioneer'] += 1;
+  if (q16.includes('G')) scores['innovation-pioneer'] += 1;
+
+  // 稳健实践者：可靠/效率/易用优先，选择稳妥的处理与展示方式
+  const pragmaticTop = (isTop('reliability') || isTop('efficiency') || isTop('usability')) && !isTop('discovery') && !isTop('transparency');
+  if (pragmaticTop) scores['steady-practitioner'] += 2;
+  if (isTop('reliability')) scores['steady-practitioner'] += 1;
+  if (initialProtocol === 'A' || initialProtocol === 'B') scores['steady-practitioner'] += 1;
+  if (reauth === 'A' || reauth === 'B') scores['steady-practitioner'] += 1;
+  if (q16.includes('A') || q16.includes('E') || q16.includes('D')) scores['steady-practitioner'] += 1;
+  if (q05 === 'B' || q05 === 'D') scores['steady-practitioner'] += 1;
+  if (q07 === 'B') scores['steady-practitioner'] += 1;
+  if (trustRange !== null && trustRange <= 1) scores['steady-practitioner'] += 1;
+  if (q06.includes('limitations') || q06.includes('validation')) scores['steady-practitioner'] += 1;
+
+  let best: CollaborationTagId = COLLABORATION_TAG_PRIORITY[0];
+  let bestScore = -1;
+  for (const id of COLLABORATION_TAG_PRIORITY) {
+    if (scores[id] > bestScore) {
+      best = id;
+      bestScore = scores[id];
+    }
+  }
+  return { id: best, scores };
+}
+
+function describeTrustTrend(trustPoints: TrustPoints): string {
+  if (trustPoints.every((p) => p.optionId === null)) return '你还没有留下信任判断。';
+  const hasUnknown = trustPoints.some((p) => p.optionId === 'T6');
+  const scored = trustPoints.filter((p) => p.score !== null);
+  if (scored.length === 0) return '你在四个阶段都选择了「信息不足，无法判断」。';
+  const first = scored[0];
+  const last = scored[scored.length - 1];
+  const sameAll = scored.every((p) => p.score === first.score);
+  let trend: string;
+  if (sameAll) {
+    trend = `在四个阶段保持一致（${first.trustLabel}）`;
+  } else if ((last.score as number) > (first.score as number)) {
+    trend = `从「${first.trustLabel}」到「${last.trustLabel}」，整体趋于上升`;
+  } else if ((last.score as number) < (first.score as number)) {
+    trend = `从「${first.trustLabel}」到「${last.trustLabel}」，整体趋于谨慎`;
+  } else {
+    trend = `从「${first.trustLabel}」到「${last.trustLabel}」，有升有降`;
+  }
+  return `四轮信任判断${trend}${hasUnknown ? '（其中包含「信息不足，无法判断」的选择）' : ''}。`;
+}
+
+export function buildCollaborationTag(session: GameSession): CollaborationTag {
+  const { id } = scoreCollaborationTag(session);
+  const meta = COLLABORATION_TAG_META[id];
+  const branch = session.branch;
+  const allocation = (session.answers.Q02?.answerData.allocation as Record<string, number> | undefined) ?? {};
+  const upgrade = getUpgradeSummary(allocation);
+  const hasProtocol = Boolean(branch.initialProtocol || branch.initialPermissions);
+  const initialProtocol = branch.initialProtocol ?? 'A';
+  const initial: PermissionSet = branch.initialPermissions ?? getInitialPermissions(initialProtocol);
+  const finalPermissions = buildFinalPermissions(branch);
+  const protocolMeta = (PROTOCOL_OPTIONS as Record<string, { label: string } | undefined>)[initialProtocol];
+  const initialProtocolLabel = hasProtocol ? protocolMeta?.label ?? '未签署' : '未签署';
+  const finalPermissionSummary = permissionSummary(finalPermissions);
+  const permissionChanged = Boolean(initial && finalPermissions && !permissionsEqual(initial, finalPermissions));
+  const reauthShort = getReauthOption(session.answers.Q15?.optionIds[0])?.shortLabel;
+
+  const parts: string[] = [];
+  parts.push(
+    upgrade.topLabels.length > 0
+      ? `你最希望优先升级「${upgrade.topLabels.join('」「')}」`
+      : '你尚未记录明确的功能升级偏好',
+  );
+  if (hasProtocol) {
+    parts.push(`在权限上签署了「${initialProtocolLabel}」`);
+  } else {
+    parts.push('尚未签署协作协议');
+  }
+  let permissionTail = '';
+  if (hasProtocol) {
+    permissionTail = `，最终权限为「${finalPermissionSummary}」`;
+    if (permissionChanged) permissionTail += '（与初始设置不同）';
+  }
+  const reauthPart = reauthShort ? `；经历预测偏差后，你选择「${reauthShort}」` : '';
+  const trustPart = describeTrustTrend(buildTrustPoints(session));
+  const description = `${parts.join('，')}${permissionTail}${reauthPart}。${trustPart}${meta.closing}`;
+
+  return {
+    id,
+    label: meta.label,
+    tagline: meta.tagline,
+    description,
+  };
+}
+
+/* ───────────────────────── 协作档案 ───────────────────────── */
+
 export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   const direction = resolveDirection(session);
   const hasProtocol = Boolean(session.branch.initialProtocol || session.branch.initialPermissions);
   const initialProtocol = session.branch.initialProtocol ?? 'A';
   const initial: PermissionSet = session.branch.initialPermissions ?? getInitialPermissions(initialProtocol);
   const finalPermissions = buildFinalPermissions(session.branch);
-  const protocolMeta = PROTOCOL_OPTIONS[initialProtocol];
+  const protocolMeta = (PROTOCOL_OPTIONS as Record<string, { label: string } | undefined>)[initialProtocol];
 
   const upgrade = getUpgradeSummary(session.answers.Q02?.answerData.allocation as Record<string, number> | undefined);
   const upgradeAllocation = upgrade.allocationList.map(({ id, label, points }) => ({ id, label, points }));
@@ -78,19 +333,7 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
 
   const safeguardLabels = (session.answers.Q16?.optionIds ?? []).map((id) => getOptionLabel('Q16', id));
 
-  const trustPoints = TRUST_STAGES.map((stage) => {
-    const ans = session.answers[stage.questionId];
-    const optionId = (ans?.optionIds[0] as TrustOptionId | undefined) ?? null;
-    const opt = getTrustOption(optionId);
-    return {
-      stageKey: stage.key,
-      label: stage.label,
-      shortLabel: stage.shortLabel,
-      optionId,
-      score: opt?.score ?? null,
-      trustLabel: opt?.label ?? '未记录',
-    };
-  });
+  const trustPoints = buildTrustPoints(session);
   const scoredTrust = trustPoints.map((p) => p.score).filter((v): v is number => v !== null);
   const trustChanged = scoredTrust.length >= 2 && scoredTrust.some((v) => v !== scoredTrust[0]);
 
@@ -100,10 +343,10 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   const q17 = session.answers.Q17;
 
   const directionChoiceLabel = session.branch.directionAssignedBySystem
-    ? `暂无明确偏好，由系统随机分配 → ${direction?.title ?? ''}`
+    ? `由系统随机分配 → ${direction?.title ?? ''}`
     : `直接选择 → ${direction?.title ?? ''}`;
 
-  const initialProtocolLabel = hasProtocol ? protocolMeta.label : '未签署';
+  const initialProtocolLabel = hasProtocol ? protocolMeta?.label ?? '未签署' : '未签署';
   const finalPermissionSummary = permissionSummary(finalPermissions);
   const permissionChanged = Boolean(initial && finalPermissions && !permissionsEqual(initial, finalPermissions));
   const reauthChoiceLabel = getReauthOption(q15)?.shortLabel ?? '未记录';
@@ -155,6 +398,7 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
     participantId: session.participantId,
     sessionId: session.id,
     completedAt: session.completedAt ?? session.updatedAt,
+    collaborationTag: buildCollaborationTag(session),
     direction,
     directionAssignedBySystem: Boolean(session.branch.directionAssignedBySystem),
     directionChoiceLabel,

@@ -327,37 +327,34 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export function buildArchiveSummaryText(profile: ArchiveProfile): string {
+  const tag = profile.collaborationTag;
   const lines: string[] = [];
   lines.push('CELL-01 人机科研协作档案（科普调研活动 · 虚构模拟）');
   lines.push(`匿名编号：${profile.participantId}`);
   lines.push(`任务完成状态：已完成 ${profile.answeredCount}/${profile.totalQuestions} 项调研互动`);
-  lines.push(`研究方向：${profile.direction?.title ?? '未记录'}（${profile.directionChoiceLabel}）`);
-  lines.push(`模拟项目：${profile.direction?.programName ?? '未记录'}`);
+  lines.push(`科研协作风格：${tag.label} · ${tag.tagline}`);
+  lines.push(tag.description);
   lines.push('');
-  lines.push('【对虚拟细胞与 AI 的期待】');
-  profile.expectationPoints.forEach((p) => lines.push(`- ${p.label}：${p.value}`));
-  lines.push('');
-  lines.push('【AI 自主权限设置倾向】');
-  profile.permissionPoints.forEach((p) => lines.push(`- ${p.label}：${p.value}`));
-  lines.push('');
-  lines.push('【研究报告信息关注重点】');
-  if (profile.reportFocus.length > 0) {
-    lines.push(`- 优先了解的两项：${profile.reportFocus.map((r) => `${r.question}（${r.shortTitle}）`).join('；')}`);
-  } else {
-    lines.push('- 优先了解的两项：未记录');
-  }
-  lines.push(`- 五个问题的首次呈现顺序：${profile.reportPresentationOrder.join(' → ') || '未作答'}`);
-  lines.push('');
-  lines.push('【四轮信任变化轨迹】');
+  lines.push('【协作档案速览】');
   lines.push(
-    `- ${profile.trustPoints.map((p) => `${p.label}：${p.optionId ? p.trustLabel : '未记录'}`).join(' → ')}`,
+    `- 研究方向：${profile.direction?.title ?? '未记录'}${profile.direction ? ` · ${profile.direction.programName}` : ''}；协作模式：${profile.collaborationModeLabel}`,
   );
+  lines.push(
+    `- 能力期待：${profile.topUpgradeLabels.length > 0 ? profile.topUpgradeLabels.join('、') : '未记录'}（${profile.upgradeAllocation
+      .map((u) => `${u.label} ${u.points} 点`)
+      .join('，')}）`,
+  );
+  lines.push(`- 初始协议：${profile.initialProtocolLabel}`);
+  lines.push(
+    `- 最终权限：${profile.finalPermissionSummary}${profile.permissionChanged ? '（与初始设置不同）' : '（与初始设置一致）'}`,
+  );
+  lines.push(`- 预测偏差后的授权调整：${profile.reauthChoiceLabel}`);
+  lines.push(`- 报告优先了解：${profile.reportFocus.length > 0 ? profile.reportFocus.map((r) => r.shortTitle).join('、') : '未记录'}`);
+  lines.push(`- 意外结果处理：${profile.incidentChoiceLabel}；报告公开发布倾向：${profile.publishChoiceLabel}`);
+  lines.push(`- 优先保障机制：${profile.safeguardLabels.join('；') || '未记录'}`);
   lines.push('');
-  lines.push('【对 AI 科研协作的主要顾虑】');
-  profile.concernPoints.forEach((p) => lines.push(`- ${p.label}：${p.value}`));
-  lines.push('');
-  lines.push('【选择的安全保障措施】');
-  lines.push(`- ${profile.safeguardLabels.join('；') || '未记录'}`);
+  lines.push('【四轮信任变化】');
+  lines.push(`- ${profile.trustPoints.map((p) => `${p.label}：${p.optionId ? p.trustLabel : '未记录'}`).join(' → ')}`);
   lines.push('');
   lines.push(
     profile.letterText
@@ -367,6 +364,8 @@ export function buildArchiveSummaryText(profile: ArchiveProfile): string {
         : '【给未来伙伴的信】未填写（选填）',
   );
   lines.push('');
-  lines.push('声明：本档案仅呈现本次虚构科研模拟中的选择与变化，不构成人格分类、价值评判或知识评分，也不代表长期稳定的价值观。');
+  lines.push(
+    '声明：科研协作风格标签仅用于趣味性总结，不属于科学人格测评，不设优劣等级；本档案仅呈现本次虚构科研模拟中的选择，不构成价值评判或知识评分，也不代表长期稳定的价值观。',
+  );
   return lines.join('\n');
 }

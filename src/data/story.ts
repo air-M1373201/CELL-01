@@ -13,7 +13,6 @@ import {
 } from '../game/branching';
 import type {
   CollaborationModeId,
-  DialogueLine,
   ProtocolOptionId,
   ReauthOptionId,
   StoryContext,
@@ -42,7 +41,8 @@ const trustRecordLine = (ctx: StoryContext, qid: 'Q08' | 'Q11' | 'Q12' | 'Q14'):
 };
 
 /** 自动触发卡片的引导台词（与 knowledge.ts 中 triggerLine 保持同一来源） */
-const cardTrigger = (id: 'k01' | 'k02' | 'k03' | 'k05' | 'k06' | 'k07'): string => KNOWLEDGE_MAP[id].triggerLine ?? '';
+const cardTrigger = (id: 'k01' | 'k02' | 'k03' | 'k05' | 'k06' | 'k07' | 'r01'): string =>
+  KNOWLEDGE_MAP[id].triggerLine ?? '';
 
 export const STORY_NODES: StoryNode[] = [
   // ───────────────────────── 序章 ─────────────────────────
@@ -54,14 +54,12 @@ export const STORY_NODES: StoryNode[] = [
     cellState: 'talking',
     cellStatusLabel: '等待建立连接',
     sceneLabel: '序章 // 全息接入舱',
-    knowledgeCards: ['k01', 'k02'],
+    knowledgeCards: ['k02'],
     dialogue: () => [
-      { speaker: 'cell', text: '信号已连接。你好，新晋科研探索员。我是 CELL-01，你的 AI 科研伙伴。' },
       {
         speaker: 'cell',
-        text: '我由虚拟细胞模型与 AI Agent 组成，可以模拟部分细胞生命活动，辅助分析数据、提出研究假设，并调整虚拟研究方案。',
+        text: '信号已连接。你好，新晋科研探索员。我是 CELL-01，你的 AI 科研伙伴，由虚拟细胞模型与 AI Agent 组成，可以模拟部分细胞生命活动，辅助分析数据、提出研究假设，并调整虚拟研究方案。',
       },
-      { speaker: 'cell', text: cardTrigger('k01') },
       {
         speaker: 'cell',
         text: '在开始前，我需要说明：我的预测结果可能存在误差，不能替代真实实验与专业判断。',
@@ -85,8 +83,10 @@ export const STORY_NODES: StoryNode[] = [
     questionId: 'Q01',
     knowledgeCards: ['k01'],
     dialogue: () => [
-      { speaker: 'cell', text: '研究所收到了四封合作邀请，但我们目前只能优先启动一个方向。' },
-      { speaker: 'cell', text: '你希望我们先探索哪一项？每个方向都会经历同样完整的验证流程。' },
+      {
+        speaker: 'cell',
+        text: '研究所收到了四封合作邀请，但我们目前只能优先启动一个方向。你希望我们先探索哪一项？每个方向都会经历同样完整的验证流程。',
+      },
     ],
   },
   {
@@ -102,20 +102,11 @@ export const STORY_NODES: StoryNode[] = [
     next: 'ch1_q02',
     dialogue: (ctx) => {
       const d = ctx.direction;
-      if (!d) return [{ speaker: 'system', text: '研究方向已记录。' }];
-      const lines: DialogueLine[] = [
-        {
-          speaker: 'system',
-          text: `任务方向已锁定：${d.title} · ${d.programName}${ctx.directionAssignedBySystem ? '（由系统随机分配）' : ''}。`,
-        },
-        {
-          speaker: 'cell',
-          text: ctx.directionAssignedBySystem
-            ? `系统随机分配的研究方向是「${d.title}」。接下来，我会围绕《${d.programName}》整理模拟数据。`
-            : `已选择「${d.title}」。接下来，我会围绕《${d.programName}》整理模拟数据。`,
-        },
+      if (!d) return [{ speaker: 'cell', text: '研究方向已记录。' }, { speaker: 'cell', text: cardTrigger('k01') }];
+      return [
+        { speaker: 'cell', text: `已选定「${d.title}」。接下来，我会围绕《${d.programName}》整理模拟数据。` },
+        { speaker: 'cell', text: cardTrigger('k01') },
       ];
-      return lines;
     },
   },
   {
@@ -129,9 +120,10 @@ export const STORY_NODES: StoryNode[] = [
     questionId: 'Q02',
     knowledgeCards: ['k02'],
     dialogue: () => [
-      { speaker: 'cell', text: '正式研究开始前，研究所提供了 6 个虚拟升级点。请帮我规划下一阶段的功能优化重点。' },
-      { speaker: 'cell', text: '这 6 个虚拟升级点将决定我下一阶段优先优化的功能。' },
-      { speaker: 'system', text: '五项功能都是系统已有的基础能力；升级点只代表额外的优化优先级。' },
+      {
+        speaker: 'cell',
+        text: '正式研究开始前，研究所提供了 6 个虚拟升级点。请帮我规划下一阶段的功能优化重点。',
+      },
     ],
   },
   {
@@ -149,7 +141,7 @@ export const STORY_NODES: StoryNode[] = [
       const allocation = ctx.answers.Q02?.answerData.allocation as Record<string, number> | undefined;
       return [
         { speaker: 'cell', text: getUpgradeFeedbackLine(allocation) },
-        { speaker: 'cell', text: '升级方向已写入任务档案。接下来，我们该谈谈如何一起工作了。' },
+        { speaker: 'cell', text: '接下来，我们该谈谈如何一起工作了。' },
       ];
     },
   },
@@ -203,9 +195,11 @@ export const STORY_NODES: StoryNode[] = [
     dialogue: (ctx) => {
       const protocol = ctx.initialProtocol;
       return [
-        { speaker: 'system', text: `协作协议已生效：${protocol ? PROTOCOL_OPTIONS[protocol].label : '未设置'}。` },
-        { speaker: 'cell', text: getProtocolExecutionLine(protocol) },
-        { speaker: 'cell', text: '研究环境正在准备。我们即将进入虚拟细胞观察舱。' },
+        {
+          speaker: 'cell',
+          text: `协作协议已生效：${protocol ? PROTOCOL_OPTIONS[protocol].label : '未设置'}。${getProtocolExecutionLine(protocol)}`,
+        },
+        { speaker: 'cell', text: '研究环境正在准备，我们即将进入虚拟细胞观察舱。' },
       ];
     },
   },
@@ -219,12 +213,9 @@ export const STORY_NODES: StoryNode[] = [
     cellState: 'analyzing',
     cellStatusLabel: '虚拟细胞观察中',
     sceneLabel: '观察舱 // 虚拟细胞模型',
-    knowledgeCards: ['k01', 'k03'],
+    knowledgeCards: ['k03'],
     next: 'ch3_q05',
-    dialogue: (ctx) => [
-      { speaker: 'cell', text: exploreLine(ctx.collaborationMode) },
-      { speaker: 'system', text: '准备好后，点击「启动模拟分析」，我们会在虚拟环境中运行研究模拟。' },
-    ],
+    dialogue: (ctx) => [{ speaker: 'cell', text: exploreLine(ctx.collaborationMode) }],
   },
   {
     id: 'ch3_q05',
@@ -277,11 +268,11 @@ export const STORY_NODES: StoryNode[] = [
     dialogue: (ctx) => [
       {
         speaker: 'cell',
-        text: '关于这次出乎意料的预测，我已经整理了一份初步研究报告。在进一步审阅报告之前，我们需要确定优先关注的内容。',
+        text: '关于这次意外的预测，我已经整理了一份初步研究报告，其中的结论尚未经过独立验证。',
       },
       {
         speaker: 'cell',
-        text: `这份《${ctx.direction?.displayTitle ?? '初步研究报告'}》中的相关结论尚未得到独立验证。如果只能优先了解两项信息，你最希望了解什么？`,
+        text: `这份《${ctx.direction?.displayTitle ?? '初步研究报告'}》信息较多。如果只能优先了解两项信息，你最希望了解什么？`,
       },
     ],
   },
@@ -302,11 +293,11 @@ export const STORY_NODES: StoryNode[] = [
       const shortTitles = selected.map((id) => getShortOptionLabel('Q06', id));
       const recordLine =
         shortTitles.length > 0
-          ? `你选择优先了解 ${shortTitles.map((t) => `「${t}」`).join(' 与 ')}。这两项选择以及五个问题的首次呈现顺序已如实记录，全部五项问答也已统一展示。`
+          ? `已记录你的两项优先关注：${shortTitles.map((t) => `「${t}」`).join(' 与 ')}。全部五项问答已统一展示。`
           : '你的选择已如实记录，全部五项问答已统一展示。';
       return [
         { speaker: 'system', text: recordLine },
-        { speaker: 'cell', text: '五项内容已完整展示。接下来，请决定这份报告应如何展示。' },
+        { speaker: 'cell', text: '接下来，请决定这份研究报告应如何对外展示。' },
       ];
     },
   },
@@ -322,7 +313,6 @@ export const STORY_NODES: StoryNode[] = [
     knowledgeCards: ['k05'],
     dialogue: () => [
       { speaker: 'cell', text: '研究所准备更新成果展示平台。关于这份尚未得到充分验证的研究报告，你认为应该如何展示？' },
-      { speaker: 'system', text: '画面预览会随你的选择变化；不同选择没有对错之分。' },
     ],
   },
   {
@@ -342,7 +332,7 @@ export const STORY_NODES: StoryNode[] = [
         { speaker: 'system', text: getPublishFeedback(choice).line },
         {
           speaker: 'cell',
-          text: '展示设置已记录。接下来，我会把这份初步预测完整展示给你——包括它的依据、局限，以及后续的审核与验证进展。',
+          text: '接下来，我会把这份初步预测展示给你——包括它的依据、局限，以及后续的审核与验证进展。',
         },
       ];
     },
@@ -375,42 +365,12 @@ export const STORY_NODES: StoryNode[] = [
     cellState: 'talking',
     cellStatusLabel: '信任标记已记录',
     sceneLabel: '预测面板 // 记录信任',
-    knowledgeCards: ['k05', 'k06'],
-    primaryActionLabel: '查看解释与局限',
-    next: 'ch4_q09',
-    dialogue: (ctx) => [
-      { speaker: 'system', text: trustRecordLine(ctx, 'Q08') },
-      { speaker: 'cell', text: '接下来，我会补充预测依据、分析逻辑，以及模型可能存在的局限。' },
-    ],
-  },
-  {
-    id: 'ch4_q09',
-    chapterId: 'ch4',
-    kind: 'narrative',
-    visual: 'prediction',
-    cellState: 'analyzing',
-    cellStatusLabel: '补充解释与局限',
-    sceneLabel: '预测面板 // 解释与局限',
-    knowledgeCards: ['k05', 'k06'],
+    knowledgeCards: ['k05', 'k06', 'r01'],
     primaryActionLabel: '提交人工审核',
     next: 'ch4_q10',
     dialogue: (ctx) => [
-      {
-        speaker: 'cell',
-        text: `预测依据：${ctx.direction?.predictionBasis ?? '基于多轮虚拟细胞模拟。'}`,
-      },
-      {
-        speaker: 'cell',
-        text: `分析逻辑：${ctx.direction?.analysisLogic ?? '整合模拟轨迹并估计影响。'}`,
-      },
-      {
-        speaker: 'cell',
-        text: `模型局限：${ctx.direction?.modelLimitations ?? '虚拟细胞是对真实生命的简化。'}`,
-      },
-      {
-        speaker: 'system',
-        text: '解释与局限已写入研究报告。接下来，报告将提交专业研究人员进行人工审核。',
-      },
+      { speaker: 'system', text: trustRecordLine(ctx, 'Q08') },
+      { speaker: 'cell', text: cardTrigger('r01') },
     ],
   },
   {
@@ -426,9 +386,10 @@ export const STORY_NODES: StoryNode[] = [
     next: 'ch4_q11',
     dialogue: () => [
       { speaker: 'researcher', text: '我已对报告完成人工审核，暂未发现明显问题。' },
-      { speaker: 'researcher', text: '但请记住：人工审核只是检查逻辑与依据，并不等同于真实实验验证。' },
-      { speaker: 'system', text: '审核记录已写入研究报告。' },
-      { speaker: 'researcher', text: '独立验证工作正在同步进行。一有初步结果，我会立即同步。' },
+      {
+        speaker: 'researcher',
+        text: '但请记住：人工审核只检查逻辑与依据，并不等同于真实实验验证。独立验证工作正在同步进行。',
+      },
     ],
   },
   {
@@ -480,7 +441,6 @@ export const STORY_NODES: StoryNode[] = [
     knowledgeCards: ['k06'],
     dialogue: () => [
       { speaker: 'system', text: '系统警报：新研究证据与部分预测不一致。', tone: 'alert' },
-      { speaker: 'cell', text: '研究所获得了新的研究证据，发现我此前的部分预测与新证据不一致。' },
       { speaker: 'cell', text: '我已主动报告这一情况，并暂停生成相关的新结论。' },
       { speaker: 'cell', text: '请重新标记你对当前研究报告的信任程度。' },
     ],
@@ -546,7 +506,6 @@ export const STORY_NODES: StoryNode[] = [
     knowledgeCards: ['k02', 'k07'],
     dialogue: () => [
       { speaker: 'cell', text: '经历这次事件后，你希望调整此前为我设定的自主权限吗？' },
-      { speaker: 'system', text: '你可以查看第二章签署的原始协议，选择调整方向，并进一步修改具体权限。' },
     ],
   },
   {
@@ -565,10 +524,9 @@ export const STORY_NODES: StoryNode[] = [
       const protocol = (ctx.initialProtocol ?? 'A') as ProtocolOptionId;
       const original = ctx.initialPermissions ?? getInitialPermissions(protocol);
       const final = ctx.finalPermissions ?? original;
-      const pending = choice === 'E';
       return [
-        { speaker: 'system', text: getReauthFeedback(choice, original, final, pending) },
-        { speaker: 'cell', text: '协议已更新。接下来，让我们把目光放到更长远的未来。' },
+        { speaker: 'system', text: getReauthFeedback(choice, original, final) },
+        { speaker: 'cell', text: '接下来，让我们把目光放到更长远的未来。' },
       ];
     },
   },
@@ -585,25 +543,8 @@ export const STORY_NODES: StoryNode[] = [
     questionId: 'Q16',
     knowledgeCards: ['k07'],
     dialogue: () => [
-      { speaker: 'cell', text: '权限设置已更新。现在，请把目光放得更远一些——想象一下虚拟细胞未来的应用场景。' },
+      { speaker: 'cell', text: '把目光放得更远一些吧——想象一下虚拟细胞未来的应用场景。' },
       { speaker: 'cell', text: '研究所即将启动 CELL-01 的下一阶段建设，希望听到你的优先顺序。' },
-      { speaker: 'cell', text: '请选出你认为最应优先完善的三项保障机制。' },
-    ],
-  },
-  {
-    id: 'ch6_fb16',
-    chapterId: 'ch6',
-    kind: 'feedback',
-    visual: 'future',
-    cellState: 'talking',
-    cellStatusLabel: '建设计划已写入',
-    sceneLabel: '未来窗口 // 优先事项已确认',
-    knowledgeCards: ['k07'],
-    primaryActionLabel: '生成我的协作档案',
-    next: 'ch6_fb17',
-    dialogue: (ctx) => [
-      { speaker: 'system', text: getSafeguardFeedback(ctx.answers.Q16?.optionIds ?? []) },
-      { speaker: 'cell', text: '这些优先项会直接影响下一阶段的系统设计。主线研究环节已经全部完成。' },
     ],
   },
   {
@@ -617,7 +558,9 @@ export const STORY_NODES: StoryNode[] = [
     knowledgeCards: ['k07'],
     primaryActionLabel: '生成我的协作档案',
     next: COMPLETE_NODE_ID,
-    dialogue: () => [
+    dialogue: (ctx) => [
+      { speaker: 'system', text: getSafeguardFeedback(ctx.answers.Q16?.optionIds ?? []) },
+      { speaker: 'cell', text: '这些优先项会直接影响下一阶段的系统设计。' },
       { speaker: 'system', text: '所有主线研究环节已完成，你的选择与作答已匿名记录。' },
       {
         speaker: 'cell',

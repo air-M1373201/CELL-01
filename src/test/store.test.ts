@@ -34,7 +34,7 @@ if (!window.localStorage) {
 }
 
 const PAYLOADS: Record<QuestionId, AnswerPayload> = {
-  Q01: { optionIds: ['E'] },
+  Q01: { optionIds: ['A'] },
   Q02: { answerData: { allocation: { efficiency: 1, reliability: 2, discovery: 1, transparency: 1, usability: 1 } } },
   Q04: { optionIds: ['B'] },
   Q05: { optionIds: ['C'] },
@@ -136,7 +136,8 @@ describe('游戏状态与持久化流程', () => {
     const done = useGameStore.getState().session!;
     expect(done.status).toBe('completed');
     expect(done.completedAt).toBeTruthy();
-    expect(done.branch.directionAssignedBySystem).toBe(true);
+    expect(done.branch.directionId).toBe('disease');
+    expect(done.branch.directionAssignedBySystem).toBe(false);
     expect(done.branch.collaborationMode).toBe('assistant');
     expect(done.branch.initialProtocol).toBe('B');
     expect(done.branch.reauthChoice).toBe('B');
@@ -154,7 +155,8 @@ describe('游戏状态与持久化流程', () => {
     expect(responses.map((r) => r.questionId)).toEqual(MAIN_QUESTIONS.map((q) => q.id));
     expect(responses.every((r) => r.sessionId === done.id && r.completed)).toBe(true);
     const q01Branch = responses.find((r) => r.questionId === 'Q01')?.branch ?? '';
-    expect(q01Branch).toContain('(assigned)');
+    expect(q01Branch).toContain('direction=disease');
+    expect(q01Branch).not.toContain('(assigned)');
     expect(q01Branch).toContain('collab=assistant');
     expect(responses.find((r) => r.questionId === 'Q06')?.optionIds).toEqual(['basis', 'limitations']);
     expect(responses.find((r) => r.questionId === 'Q11')?.trustScore).toBe(4);
@@ -168,6 +170,10 @@ describe('游戏状态与持久化流程', () => {
     expect(profile.answeredCount).toBe(12);
     expect(profile.totalQuestions).toBe(12);
     expect(profile.collaborationModeLabel).toBe('助手模式');
+    expect(profile.directionAssignedBySystem).toBe(false);
+    expect(profile.directionChoiceLabel).toBe('直接选择 → 疾病研究');
+    expect(['cautious-verifier', 'open-explorer', 'human-ai-collaborator', 'rational-supervisor', 'innovation-pioneer', 'steady-practitioner']).toContain(profile.collaborationTag.id);
+    expect(profile.collaborationTag.description.length).toBeGreaterThan(0);
     expect(profile.letterText).toBe('');
     expect(profile.letterSkipped).toBe(false);
     expect(profile.closingMessage).not.toContain('已经封存');
@@ -238,6 +244,29 @@ describe('游戏状态与持久化流程', () => {
 
     await useGameStore.getState().advance();
     expect(useGameStore.getState().session?.currentNodeId).toBe('ch2_q04');
+  });
+
+  it('旧存档中已移除的 Q09 / Q17 交互节点分别迁移到 ch4_fb08 与 ch6_fb17', async () => {
+    await useGameStore.getState().startNewSession();
+    await useGameStore.getState().giveConsent(true);
+    await answerAndAdvance('Q01');
+    const stored = (await surveyService.getSession(useGameStore.getState().session!.id))!;
+
+    const cases: [string, string][] = [
+      ['ch4_q09', 'ch4_fb08'],
+      ['ch6_fb16', 'ch6_fb17'],
+    ];
+    for (const [legacyNode, expectedNode] of cases) {
+      await surveyService.saveSession({ ...stored, currentNodeId: legacyNode });
+      window.localStorage.setItem(STORAGE_KEYS.currentSessionId, stored.id);
+      useGameStore.setState({ session: null, lastCompletedSession: null, hydrated: false });
+      await useGameStore.getState().hydrate();
+      expect(useGameStore.getState().session?.currentNodeId).toBe(expectedNode);
+    }
+
+    // 迁移到 ch6_fb17 后推进即完成会话
+    await useGameStore.getState().advance();
+    expect(useGameStore.getState().session?.status).toBe('completed');
   });
 
   it('拒绝知情同意后会话标记为 declined，不再接受作答', async () => {
@@ -317,8 +346,15 @@ describe('游戏状态与持久化流程', () => {
     expect(afterSubmit.answers.Q06?.answerData).toMatchObject({
       selected: ['basis', 'limitations'],
       submitted: true,
-      presentationOrder: getQ06PresentationOrder(afterSubmit.id),
+      presentationOrder: getQ06PresentationOrder(),
     });
+    expect(afterSubmit.answers.Q06?.answerData.presentationOrder).toEqual([
+      'basis',
+      'process',
+      'limitations',
+      'human_review',
+      'validation',
+    ]);
     expect(afterSubmit.answers.Q06?.answerData.submittedAt).toBe(afterSubmit.answers.Q06?.answeredAt);
 
     const responses = await surveyService.listResponses();
@@ -332,8 +368,15 @@ describe('游戏状态与持久化流程', () => {
     expect(q06Rec.answerData).toMatchObject({
       selected: ['basis', 'limitations'],
       submitted: true,
-      presentationOrder: getQ06PresentationOrder(afterSubmit.id),
+      presentationOrder: getQ06PresentationOrder(),
     });
+    expect(q06Rec.answerData.presentationOrder).toEqual([
+      'basis',
+      'process',
+      'limitations',
+      'human_review',
+      'validation',
+    ]);
 
     // 重复提交被忽略，不改变已锁定答案，也不新增记录
     const again = await useGameStore.getState().answerQuestion('Q06', { optionIds: ['process', 'validation'] }, { stay: true });
@@ -371,7 +414,7 @@ describe('游戏状态与持久化流程', () => {
     expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01', 'k03']);
   });
 
-  it('科普卡片展示、打开与跳过分别记录，去重并可随 hydrate 恢复', async () => {
+  it('科普卡片展示与打开（收起）分别记录，去重并可随 hydrate 恢复', async () => {
     const created = await useGameStore.getState().startNewSession();
     await useGameStore.getState().giveConsent(true);
     const init = useGameStore.getState().session!;
@@ -383,42 +426,42 @@ describe('游戏状态与持久化流程', () => {
     expect(created.cardsOpened).toEqual([]);
     expect(created.cardsSkipped).toEqual([]);
 
-    // 仅展示不改变已读/打开/跳过
+    // 仅展示不改变已读/打开
     await useGameStore.getState().markCardShown('k01');
     await useGameStore.getState().markCardShown('k01');
     expect(useGameStore.getState().session?.cardsShown).toEqual(['k01']);
     expect(useGameStore.getState().session?.cardsSeen).toEqual([]);
     expect(useGameStore.getState().session?.cardsOpened).toEqual([]);
 
-    // 打开：opened + seen
+    // 阅读并收起：opened + seen（即科普箱解锁）
     await useGameStore.getState().markCardOpened('k01');
     await useGameStore.getState().markCardOpened('k01');
     expect(useGameStore.getState().session?.cardsOpened).toEqual(['k01']);
     expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01']);
     expect(useGameStore.getState().session?.cardsSkipped).toEqual([]);
 
-    // 跳过：skipped + seen，与打开互不覆盖
-    await useGameStore.getState().markCardShown('k06');
-    await useGameStore.getState().markCardSkipped('k06');
-    await useGameStore.getState().markCardSkipped('k06');
-    expect(useGameStore.getState().session?.cardsShown).toEqual(['k01', 'k06']);
-    expect(useGameStore.getState().session?.cardsSkipped).toEqual(['k06']);
-    expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01', 'k06']);
-    expect(useGameStore.getState().session?.cardsOpened).toEqual(['k01']);
+    // 第二张卡片（如科研档案 R01）：展示与打开互不覆盖、重复调用不重复记录
+    await useGameStore.getState().markCardShown('r01');
+    await useGameStore.getState().markCardOpened('r01');
+    await useGameStore.getState().markCardOpened('r01');
+    expect(useGameStore.getState().session?.cardsShown).toEqual(['k01', 'r01']);
+    expect(useGameStore.getState().session?.cardsOpened).toEqual(['k01', 'r01']);
+    expect(useGameStore.getState().session?.cardsSeen).toEqual(['k01', 'r01']);
+    expect(useGameStore.getState().session?.cardsSkipped).toEqual([]);
 
     const persisted = await surveyService.getSession(created.id);
-    expect(persisted?.cardsShown).toEqual(['k01', 'k06']);
-    expect(persisted?.cardsOpened).toEqual(['k01']);
-    expect(persisted?.cardsSkipped).toEqual(['k06']);
-    expect(persisted?.cardsSeen).toEqual(['k01', 'k06']);
+    expect(persisted?.cardsShown).toEqual(['k01', 'r01']);
+    expect(persisted?.cardsOpened).toEqual(['k01', 'r01']);
+    expect(persisted?.cardsSkipped).toEqual([]);
+    expect(persisted?.cardsSeen).toEqual(['k01', 'r01']);
 
     useGameStore.setState({ session: null, lastCompletedSession: null, hydrated: false });
     await useGameStore.getState().hydrate();
     const restored = useGameStore.getState().session!;
-    expect(restored.cardsShown).toEqual(['k01', 'k06']);
-    expect(restored.cardsOpened).toEqual(['k01']);
-    expect(restored.cardsSkipped).toEqual(['k06']);
-    expect(restored.cardsSeen).toEqual(['k01', 'k06']);
+    expect(restored.cardsShown).toEqual(['k01', 'r01']);
+    expect(restored.cardsOpened).toEqual(['k01', 'r01']);
+    expect(restored.cardsSkipped).toEqual([]);
+    expect(restored.cardsSeen).toEqual(['k01', 'r01']);
   });
 
   it('非进行中会话不记录卡片状态', async () => {
@@ -426,7 +469,7 @@ describe('游戏状态与持久化流程', () => {
     await useGameStore.getState().giveConsent(false);
     await useGameStore.getState().markCardShown('k01');
     await useGameStore.getState().markCardOpened('k01');
-    await useGameStore.getState().markCardSkipped('k01');
+    await useGameStore.getState().markCardSeen('k01');
     const declined = useGameStore.getState().session!;
     expect(declined.cardsShown).toEqual([]);
     expect(declined.cardsOpened).toEqual([]);
@@ -452,6 +495,96 @@ describe('游戏状态与持久化流程', () => {
     expect(updated?.followUp?.submittedAt).toBeTruthy();
     const persisted = await surveyService.getSession(created.id);
     expect(persisted?.followUp?.willing).toBe('unsure');
+  });
+
+  it('后续访谈意愿与网站反馈可独立提交、互不覆盖，并可修改重提、刷新恢复', async () => {
+    const done = await completeMainFlow();
+    expect(done.status).toBe('completed');
+    expect(useGameStore.getState().lastCompletedSession?.id).toBe(done.id);
+
+    // 仅提交访谈意愿：不要求反馈，不收集联系方式
+    const willingOnly = await useGameStore.getState().submitInterviewWilling(done.id, 'yes');
+    expect(willingOnly?.followUp?.willing).toBe('yes');
+    expect(willingOnly?.followUp?.feedback).toBe('');
+    expect(willingOnly?.followUp?.submittedAt).toBeTruthy();
+    expect(willingOnly?.followUp?.willingAt).toBe(willingOnly?.followUp?.submittedAt);
+    expect(willingOnly?.followUp?.feedbackAt).toBeUndefined();
+    expect(useGameStore.getState().session?.followUp?.willing).toBe('yes');
+    expect(useGameStore.getState().lastCompletedSession?.followUp?.willing).toBe('yes');
+    let saved = await surveyService.getSession(done.id);
+    expect(saved?.followUp?.willing).toBe('yes');
+    expect(saved?.followUp?.feedback).toBe('');
+
+    // 再单独提交网站反馈：保留已有意愿与意愿时间
+    const feedbackOnly = await useGameStore.getState().submitSiteFeedback(done.id, '  流程很顺畅，科普箱很方便。  ');
+    expect(feedbackOnly?.followUp?.feedback).toBe('流程很顺畅，科普箱很方便。');
+    expect(feedbackOnly?.followUp?.willing).toBe('yes');
+    expect(feedbackOnly?.followUp?.willingAt).toBe(willingOnly?.followUp?.willingAt);
+    expect(feedbackOnly?.followUp?.feedbackAt).toBeTruthy();
+    expect(feedbackOnly?.followUp?.submittedAt).toBe(feedbackOnly?.followUp?.feedbackAt);
+    saved = await surveyService.getSession(done.id);
+    expect(saved?.followUp).toMatchObject({ willing: 'yes', feedback: '流程很顺畅，科普箱很方便。' });
+    expect(useGameStore.getState().lastCompletedSession?.followUp?.feedback).toBe('流程很顺畅，科普箱很方便。');
+
+    // 修改意愿：不覆盖反馈与反馈时间
+    const willingChanged = await useGameStore.getState().submitInterviewWilling(done.id, 'unsure');
+    expect(willingChanged?.followUp?.willing).toBe('unsure');
+    expect(willingChanged?.followUp?.feedback).toBe('流程很顺畅，科普箱很方便。');
+    expect(willingChanged?.followUp?.feedbackAt).toBe(feedbackOnly?.followUp?.feedbackAt);
+    expect(willingChanged?.followUp?.willingAt).toBeTruthy();
+
+    // 修改反馈：不覆盖意愿与意愿时间
+    const feedbackChanged = await useGameStore.getState().submitSiteFeedback(done.id, '修改后的反馈：希望增加更多科普卡片。');
+    expect(feedbackChanged?.followUp?.feedback).toBe('修改后的反馈：希望增加更多科普卡片。');
+    expect(feedbackChanged?.followUp?.willing).toBe('unsure');
+    expect(feedbackChanged?.followUp?.willingAt).toBe(willingChanged?.followUp?.willingAt);
+
+    // 选择“暂不愿意”同样可以单独提交
+    const declined = await useGameStore.getState().submitInterviewWilling(done.id, 'no');
+    expect(declined?.followUp?.willing).toBe('no');
+    expect(declined?.followUp?.feedback).toBe('修改后的反馈：希望增加更多科普卡片。');
+
+    // 模拟刷新后从持久化会话恢复
+    useGameStore.setState({ session: null, lastCompletedSession: null, hydrated: false });
+    await useGameStore.getState().hydrate();
+    expect(useGameStore.getState().lastCompletedSession?.id).toBe(done.id);
+    expect(useGameStore.getState().lastCompletedSession?.followUp).toMatchObject({
+      willing: 'no',
+      feedback: '修改后的反馈：希望增加更多科普卡片。',
+    });
+    expect(await surveyService.listSessions()).toHaveLength(1);
+  });
+
+  it('空白反馈不改动会话，超长反馈截断至 1000 字，不存在的会话返回 null', async () => {
+    const done = await completeMainFlow();
+    const blank = await useGameStore.getState().submitSiteFeedback(done.id, '   ');
+    expect(blank?.followUp).toBeUndefined();
+    expect((await surveyService.getSession(done.id))?.followUp).toBeUndefined();
+    expect(useGameStore.getState().lastCompletedSession?.followUp).toBeUndefined();
+
+    const long = await useGameStore.getState().submitSiteFeedback(done.id, `  ${'好'.repeat(1200)}  `);
+    expect(long?.followUp?.feedback).toHaveLength(1000);
+    expect(long?.followUp?.willing).toBe('');
+    expect(long?.followUp?.willingAt).toBeUndefined();
+    expect((await surveyService.getSession(done.id))?.followUp?.feedback).toHaveLength(1000);
+
+    expect(await useGameStore.getState().submitInterviewWilling('NOT-EXIST', 'yes')).toBeNull();
+    expect(await useGameStore.getState().submitSiteFeedback('NOT-EXIST', '反馈')).toBeNull();
+  });
+
+  it('演示会话提交访谈意愿或体验反馈不写入持久化存储', async () => {
+    await loadDemoData();
+    const demoSessions = await surveyService.listSessions();
+    const demo = demoSessions.find((s) => s.isDemo && s.status === 'completed')!;
+    expect(demo).toBeTruthy();
+    const willing = await useGameStore.getState().submitInterviewWilling(demo.id, 'yes');
+    expect(willing?.followUp?.willing).toBe('yes');
+    expect((await surveyService.getSession(demo.id))?.followUp).toBeUndefined();
+    const feedback = await useGameStore.getState().submitSiteFeedback(demo.id, '演示反馈');
+    expect(feedback?.followUp?.feedback).toBe('演示反馈');
+    const stored = await surveyService.getSession(demo.id);
+    expect(stored?.followUp).toBeUndefined();
+    expect(stored?.updatedAt).toBe(demo.updatedAt);
   });
 
   it('协作档案页选填留言：封存、修改、跳过覆盖同一 Q17 记录并同步档案', async () => {

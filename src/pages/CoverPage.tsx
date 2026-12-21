@@ -25,7 +25,7 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'list-checks',
       title: '调研内容',
-      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题和 7 张结合剧情出现的科普知识卡（也可在知识档案中自由查阅），预计约 6–9 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
+      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题，以及 7 张科普卡片和 1 张研究档案卡：它们会随剧情弹出并自动收入「科普箱」，研究间隙可随时打开重看。预计约 5–7 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
     },
     {
       icon: 'shield',
@@ -231,7 +231,7 @@ export default function CoverPage(): JSX.Element {
             </p>
 
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
-              <span className="chip">约 6–9 分钟</span>
+              <span className="chip">约 5–7 分钟</span>
               <span className="chip">{TOTAL_QUESTIONS} 次科研决策</span>
               <span className="chip">匿名参与</span>
               <span className="chip">自愿退出</span>

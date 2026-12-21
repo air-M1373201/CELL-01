@@ -22,7 +22,7 @@ export function ReportScene({ ctx, preview }: SceneProps): JSX.Element {
   const hasSubmitted = Boolean(saved);
   const selected = hasSubmitted ? (savedSelected.length > 0 ? savedSelected : saved?.optionIds ?? []) : (preview.q06Selected ?? []);
   const programName = ctx.direction?.programName ?? '虚拟细胞研究';
-  const order = getQ06PresentationOrder(ctx.session.id);
+  const order = getQ06PresentationOrder();
   const orderedItems = order
     .map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id))
     .filter((item): item is (typeof REPORT_INFO_ITEMS)[number] => Boolean(item));

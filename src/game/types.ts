@@ -6,9 +6,9 @@ export type DirectionId = 'disease' | 'drug' | 'personalized' | 'basic';
 
 export type CollaborationModeId = 'command' | 'assistant' | 'collaborative';
 
-export type ProtocolOptionId = 'A' | 'B' | 'C' | 'D';
+export type ProtocolOptionId = 'A' | 'B' | 'C';
 
-export type ReauthOptionId = 'A' | 'B' | 'C' | 'D' | 'E';
+export type ReauthOptionId = 'A' | 'B' | 'C' | 'D';
 
 export type TrustOptionId = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
 
@@ -31,7 +31,9 @@ export type CellState = 'idle' | 'talking' | 'thinking' | 'analyzing' | 'alert' 
 
 export type Speaker = 'cell' | 'researcher' | 'system';
 
-export type KnowledgeId = 'k01' | 'k02' | 'k03' | 'k04' | 'k05' | 'k06' | 'k07';
+export type KnowledgeId = 'k01' | 'k02' | 'k03' | 'k04' | 'k05' | 'k06' | 'k07' | 'r01';
+
+export type KnowledgeCategory = 'general' | 'research';
 
 export type PermissionKey = 'routine' | 'hypothesis' | 'plan';
 
@@ -144,6 +146,10 @@ export interface FollowUpRecord {
   willing: 'yes' | 'no' | 'unsure' | '';
   feedback: string;
   submittedAt: string;
+  /** 访谈意愿单独提交的时间 */
+  willingAt?: string;
+  /** 网站使用体验反馈单独提交的时间 */
+  feedbackAt?: string;
 }
 
 export interface GameSession {
@@ -266,10 +272,27 @@ export interface ArchivePoint {
   value: string;
 }
 
+export type CollaborationTagId =
+  | 'cautious-verifier'
+  | 'open-explorer'
+  | 'human-ai-collaborator'
+  | 'rational-supervisor'
+  | 'innovation-pioneer'
+  | 'steady-practitioner';
+
+export interface CollaborationTag {
+  id: CollaborationTagId;
+  label: string;
+  tagline: string;
+  description: string;
+}
+
 export interface ArchiveProfile {
   participantId: string;
   sessionId: string;
   completedAt: string;
+  /** 科研协作人格标签（趣味性总结，非科学人格测评） */
+  collaborationTag: CollaborationTag;
   direction: DirectionContent | null;
   directionAssignedBySystem: boolean;
   directionChoiceLabel: string;

@@ -1,10 +1,10 @@
-import type { KnowledgeId } from '../game/types';
+import type { DirectionContent, DirectionId, KnowledgeCategory, KnowledgeId } from '../game/types';
 
 /**
  * 科普卡片触发方式：
  * - auto：剧情推进到指定节点的指定台词（默认最后一句）后自动弹出；台词由剧情对话自然引出
  * - report-entry：在 Q06 锁定版完整报告的对应条目旁提供入口，关闭后返回报告
- * - archive-only：剧情中没有对应情境，仅在自由查阅的知识档案中提供
+ * - archive-only：剧情中没有对应情境，仅在科普箱中作为自由查阅档案提供
  */
 export type KnowledgeTrigger =
   | { type: 'auto'; nodeId: string; afterLineIndex?: number }
@@ -13,12 +13,15 @@ export type KnowledgeTrigger =
 
 export interface KnowledgeCardDef {
   id: KnowledgeId;
+  category: KnowledgeCategory;
   code: string;
   title: string;
   tagline: string;
   summary: string;
+  /** 针对不同研究方向定制的介绍（如 K01 承接参与者选择的研究方向） */
+  summaryByDirection?: Partial<Record<DirectionId, string>>;
   points: string[];
-  illustration: KnowledgeId;
+  illustration?: KnowledgeId;
   trigger: KnowledgeTrigger;
   /** 触发引导语：auto 卡片同时作为触发节点的最后一句台词出现；report-entry 卡片显示在报告条目旁；档案卡无 */
   triggerLine?: string;
@@ -27,22 +30,33 @@ export interface KnowledgeCardDef {
 export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   {
     id: 'k01',
+    category: 'general',
     code: 'K01',
     title: '虚拟细胞能做什么？',
     tagline: '在计算机里模拟细胞的活动',
     summary:
-      '刚才我提到，我是由虚拟细胞模型与 AI Agent 组成的。虚拟细胞，就是把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。它没有真正的细胞膜和细胞器，却能“预演”细胞遇到药物、营养变化或疾病刺激时的反应，帮研究者在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，接下来我们一起得到的结果，都只是计算预测，还需要真实实验来检验。',
+      '你选定了一个研究方向后，虚拟细胞模型就会把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。接下来，我会用它围绕你选择的项目预演细胞遇到药物、营养变化或疾病刺激时的反应，在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，之后得到的结果都只是计算预测，还需要真实实验来检验。',
+    summaryByDirection: {
+      disease:
+        '你选择了「疾病研究」。虚拟细胞模型会把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。接下来，我会围绕《疾病机制模拟项目》，用它预演细胞在疾病或应激刺激下的反应，在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，之后得到的结果都只是计算预测，还需要真实实验来检验。',
+      drug: '你选择了「药物研发」。虚拟细胞模型会把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。接下来，我会围绕《候选药物作用评估》，用它预演细胞遇到候选药物时的反应，在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，之后得到的结果都只是计算预测，还需要真实实验来检验。',
+      personalized:
+        '你选择了「个体化医学研究」。虚拟细胞模型会把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。接下来，我会围绕《个体差异响应模拟》，用它预演不同个体的细胞对同一刺激的差异反应，在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，之后得到的结果都只是计算预测，还需要真实实验来检验。',
+      basic:
+        '你选择了「基础生命科学研究」。虚拟细胞模型会把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。接下来，我会围绕《细胞应激响应模拟》，用它预演细胞在应激条件下的生命活动变化，在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，之后得到的结果都只是计算预测，还需要真实实验来检验。',
+    },
     points: [
       '真实细胞 → 计算模型：结构、代谢与调控规律被“翻译”成可运行的规则',
       '用途：预演实验、提出假设、筛选值得继续验证的方向',
       '边界：简化会带来偏差，计算预测不能代替真实实验结论',
     ],
     illustration: 'k01',
-    trigger: { type: 'auto', nodeId: 'prologue', afterLineIndex: 2 },
-    triggerLine: '先看看这张知识卡吧——它能帮你理解，我究竟是怎样在计算机里“预演”细胞活动的。',
+    trigger: { type: 'auto', nodeId: 'ch1_fb01', afterLineIndex: 1 },
+    triggerLine: '在进入升级规划前，先看看这张知识卡：虚拟细胞究竟能帮我们做什么？',
   },
   {
     id: 'k02',
+    category: 'general',
     code: 'K02',
     title: '当 Agent 遇见虚拟细胞',
     tagline: '能理解任务、调用工具并分步执行的 AI',
@@ -59,6 +73,7 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   },
   {
     id: 'k03',
+    category: 'general',
     code: 'K03',
     title: '数据不足时，虚拟细胞靠什么做预测？',
     tagline: '用已有规律推断尚未直接验证的情况',
@@ -75,6 +90,7 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   },
   {
     id: 'k04',
+    category: 'general',
     code: 'K04',
     title: '模型给出的‘相似’，究竟在比较什么？',
     tagline: '相似不等于完全相同',
@@ -90,6 +106,7 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   },
   {
     id: 'k05',
+    category: 'general',
     code: 'K05',
     title: 'AI 的‘黑盒’究竟黑在哪里？',
     tagline: '看得见结果，却难以看懂过程',
@@ -106,6 +123,7 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   },
   {
     id: 'k06',
+    category: 'general',
     code: 'K06',
     title: '预测不等于事实',
     tagline: '计算结果与真实观察之间总有差距',
@@ -122,6 +140,7 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
   },
   {
     id: 'k07',
+    category: 'general',
     code: 'K07',
     title: 'AI 能从自己的错误中学习吗？',
     tagline: '反馈与迭代，不等于能力必然提升',
@@ -136,11 +155,30 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     trigger: { type: 'auto', nodeId: 'ch5_fb14' },
     triggerLine: '在重新审视协作协议之前，先看看这张知识卡：一次反馈，究竟会怎样影响 AI 接下来的工作？',
   },
+  {
+    id: 'r01',
+    category: 'research',
+    code: 'R01',
+    title: '初步预测研究档案',
+    tagline: '这项预测的依据、推理过程与已知局限',
+    summary:
+      '这份研究档案属于剧情中的科研证据记录，而不是额外的调研题目。它把当前阶段初步预测的预测依据、推理过程与已知局限集中呈现在一处，方便你在标记信任程度之前对照阅读。档案中的内容全部来自虚拟细胞模拟与模型假设，专业人员审核与真实实验验证都还没有完成；随着后续剧情推进，新的审核与验证信息会另行更新。读完后你可以把它收进科普箱，在科研档案分类中随时重新查看。',
+    points: [
+      '预测依据：模型参考了哪些数据与规律',
+      '推理过程：从模拟轨迹到初步结论的分析路径',
+      '已知局限：模型简化与数据覆盖带来的不确定性',
+    ],
+    trigger: { type: 'auto', nodeId: 'ch4_fb08', afterLineIndex: 1 },
+    triggerLine: '在提交人工审核前，先看看这份初步预测的研究档案——里面记录了预测依据、推理过程与已知局限。',
+  },
 ];
 
 export const KNOWLEDGE_MAP: Record<KnowledgeId, KnowledgeCardDef> = Object.fromEntries(
   KNOWLEDGE_CARDS.map((c) => [c.id, c]),
 ) as Record<KnowledgeId, KnowledgeCardDef>;
+
+export const GENERAL_CARDS: KnowledgeCardDef[] = KNOWLEDGE_CARDS.filter((c) => c.category === 'general');
+export const RESEARCH_CARDS: KnowledgeCardDef[] = KNOWLEDGE_CARDS.filter((c) => c.category === 'research');
 
 export function getKnowledgeCard(id: KnowledgeId): KnowledgeCardDef {
   return KNOWLEDGE_MAP[id];
@@ -148,6 +186,18 @@ export function getKnowledgeCard(id: KnowledgeId): KnowledgeCardDef {
 
 export function getCardIdByCode(code: string): KnowledgeId | null {
   return KNOWLEDGE_CARDS.find((c) => c.code === code)?.id ?? null;
+}
+
+export function getKnowledgeCategoryLabel(category: KnowledgeCategory): string {
+  return category === 'research' ? '科研档案' : '通用科普';
+}
+
+/** 按参与者选择的研究方向返回卡片介绍（无方向定制时回退通用文案） */
+export function getKnowledgeSummary(card: KnowledgeCardDef, directionId?: DirectionId | null): string {
+  if (directionId && card.summaryByDirection?.[directionId]) {
+    return card.summaryByDirection[directionId] as string;
+  }
+  return card.summary;
 }
 
 /** 某个剧情节点上配置了自动触发的科普卡片 */
@@ -180,4 +230,43 @@ export function getReportEntryCard(questionId: string, itemId: string): Knowledg
 
 export function isArchiveOnlyCard(card: KnowledgeCardDef): boolean {
   return card.trigger.type === 'archive-only';
+}
+
+/**
+ * 科普箱已解锁卡片：已阅读收起的卡片（含旧版本“已读/已跳过”记录）以及无需剧情解锁的自由查阅卡（K04）。
+ */
+export function getUnlockedCardIds(processedIds: Iterable<KnowledgeId>): KnowledgeId[] {
+  const done = new Set<KnowledgeId>(processedIds);
+  return KNOWLEDGE_CARDS.filter((c) => isArchiveOnlyCard(c) || done.has(c.id)).map((c) => c.id);
+}
+
+export interface ResearchArchiveSection {
+  key: string;
+  label: string;
+  icon: string;
+  text: string;
+}
+
+/** 研究档案卡片（R01）的分段正文：继承原「预测依据 / 推理过程 / 模型局限」三项信息 */
+export function getResearchArchiveSections(direction: DirectionContent | null): ResearchArchiveSection[] {
+  return [
+    {
+      key: 'basis',
+      label: '预测依据',
+      icon: 'database',
+      text: direction?.predictionBasis ?? '基于多轮虚拟细胞模拟，以及已有研究数据中总结出的调控规律。',
+    },
+    {
+      key: 'logic',
+      label: '推理过程',
+      icon: 'workflow',
+      text: direction?.analysisLogic ?? '整合多轮模拟轨迹，识别关键变化节点，并估计其对下游反应的影响。',
+    },
+    {
+      key: 'limitations',
+      label: '局限与不确定性',
+      icon: 'triangle-alert',
+      text: direction?.modelLimitations ?? '虚拟细胞只保留了部分真实生物规律，模拟条件也与真实环境存在差异。',
+    },
+  ];
 }

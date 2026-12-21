@@ -1,31 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { HoloButton } from '../ui/Holo';
-import { Icon } from '../ui/Icon';
-import { useTypewriter } from '../../hooks/useTypewriter';
-import { useSfx } from '../../hooks/useSfx';
-import { KNOWLEDGE_MAP, getAutoLineIndex, getPendingAutoCard } from '../../data/knowledge';
+import { getPendingAutoCard } from '../../data/knowledge';
 import { CharacterStage } from '../characters/CharacterStage';
-import { SpeechBubble, type BubbleSpeaker } from '../characters/SpeechBubble';
-import { SystemNotice } from '../characters/SystemNotice';
-import type { StageCharacter } from '../characters/placements';
+import { BUBBLE_SPEAKER_META, type BubbleSpeaker } from '../characters/SpeechBubble';
+import { CHARACTER_ASSETS } from '../characters/assets';
 import {
-  NOTICE_POSITION,
   REVEAL_LABEL,
-  getBubblePosition,
-  getBubbleTails,
   getSceneCast,
   getStageLines,
-  type StageSpeaker,
+  type StageLine,
 } from './stageScript';
+import type { StageCharacter } from '../characters/placements';
 import type { KnowledgeId, StoryContext, StoryNode } from '../../game/types';
+
+/** 同角色连续台词合并为一段；系统通知单独成组 */
+type DialogueBlock =
+  | { kind: 'speech'; speaker: BubbleSpeaker; texts: string[]; alert: boolean }
+  | { kind: 'system'; texts: string[]; alert: boolean };
+
+const BLOCK_STAGGER_MS = 140;
+const AUTO_CARD_DELAY_MS = 380;
+
+function groupStageLines(lines: StageLine[]): DialogueBlock[] {
+  const blocks: DialogueBlock[] = [];
+  for (const line of lines) {
+    const alert = line.tone === 'alert';
+    const prev = blocks[blocks.length - 1];
+    if (line.speaker === 'system') {
+      if (prev && prev.kind === 'system' && prev.alert === alert) {
+        prev.texts.push(line.text);
+      } else {
+        blocks.push({ kind: 'system', texts: [line.text], alert });
+      }
+      continue;
+    }
+    const speaker = line.speaker as BubbleSpeaker;
+    if (prev && prev.kind === 'speech' && prev.speaker === speaker && prev.alert === alert) {
+      prev.texts.push(line.text);
+    } else {
+      blocks.push({ kind: 'speech', speaker, texts: [line.text], alert });
+    }
+  }
+  return blocks;
+}
 
 export interface SceneDialogueProps {
   node: StoryNode;
   ctx: StoryContext;
   typewriterEnabled: boolean;
   reducedMotion: boolean;
-  onOpenKnowledge: (id: KnowledgeId) => void;
   onOpenAutoCard: (id: KnowledgeId) => void;
   onAdvance: () => void;
   onRevealDecision: () => void;
@@ -35,44 +59,51 @@ export interface SceneDialogueProps {
 }
 
 /**
- * 剧情对话阶段：以场景背景、角色立绘与锚定在发言角色旁的气泡为视觉主体。
- * 系统消息以独立的科研终端通知呈现；同一场景内人物保持原位，仅切换气泡。
+ * 剧情对话阶段：整段对话一次性呈现（同角色连续台词合并，系统通知独立成组），
+ * 仅在段落出现时做轻量错峰淡入，不需要逐句点击；读完即可直接进入下一环节。
  */
 export function SceneDialogue({
   node,
   ctx,
   typewriterEnabled,
   reducedMotion,
-  onOpenKnowledge,
   onOpenAutoCard,
   onAdvance,
   onRevealDecision,
   advancing,
   autoCardOpen = false,
 }: SceneDialogueProps): JSX.Element {
-  const sfx = useSfx();
   const lines = useMemo(() => getStageLines(node, ctx), [node.id]);
+  const blocks = useMemo(() => groupStageLines(lines), [lines]);
   const cast = useMemo(() => getSceneCast(lines), [lines]);
-  // 跨节点保持组件实例（立绘角色才能做进场/离场淡入淡出），切节点时在渲染期重置到第一句
-  const [lineState, setLineState] = useState<{ nodeId: string; index: number }>({ nodeId: node.id, index: 0 });
-  if (lineState.nodeId !== node.id) {
-    setLineState({ nodeId: node.id, index: 0 });
+
+  // 错峰呈现：仅在开启“对话逐段呈现”且未要求减少动态效果、且存在多段时生效；全部自动出现，无需点击
+  const stagger = typewriterEnabled && !reducedMotion && blocks.length > 1;
+  const [reveal, setReveal] = useState<{ nodeId: string; count: number }>({ nodeId: '', count: 0 });
+  if (reveal.nodeId !== node.id) {
+    setReveal({ nodeId: node.id, count: stagger ? 1 : blocks.length });
   }
-  const lineIndex = lineState.nodeId === node.id ? lineState.index : 0;
-  const safeIndex = Math.min(lineIndex, Math.max(0, lines.length - 1));
-  const current = lines[safeIndex] ?? { speaker: 'cell' as StageSpeaker, text: '' };
-  const tw = useTypewriter(current.text, { enabled: typewriterEnabled, speedMs: 26, startDelayMs: 90 });
+  const shownCount = stagger ? Math.min(reveal.nodeId === node.id ? reveal.count : 1, blocks.length) : blocks.length;
+  const allShown = shownCount >= blocks.length;
 
-  const isSystem = current.speaker === 'system';
-  const isAlert = current.tone === 'alert';
-  const hasMore = safeIndex < lines.length - 1;
-  const isLast = !hasMore;
-  const isFeedback = node.kind === 'feedback';
-  const isNarrative = node.kind === 'narrative';
-  const isDecisionKind = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
-  const revealLabel = REVEAL_LABEL[node.kind];
+  useEffect(() => {
+    if (!stagger || allShown) return;
+    if (reveal.nodeId !== node.id) return;
+    const timer = window.setTimeout(() => {
+      setReveal((prev) =>
+        prev.nodeId === node.id ? { nodeId: node.id, count: Math.min(blocks.length, prev.count + 1) } : prev,
+      );
+    }, BLOCK_STAGGER_MS);
+    return () => window.clearTimeout(timer);
+  }, [stagger, allShown, reveal, node.id, blocks.length]);
 
-  // 自动科普卡片：当前节点绑定了尚未处理的卡片（未读/未跳过），推进到触发台词并完整显示后弹出一次
+  const logRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [shownCount, node.id]);
+
+  // 自动科普卡片：整段对话呈现后自动弹出一次（无需点击触发，也不可跳过，仅正常关闭收起）
   const pendingAutoCard = useMemo(() => {
     const done = [
       ...(ctx.session.cardsSeen ?? []),
@@ -81,108 +112,40 @@ export function SceneDialogue({
     ];
     return getPendingAutoCard(node.id, done);
   }, [node.id, ctx.session.cardsSeen, ctx.session.cardsOpened, ctx.session.cardsSkipped]);
-  const triggerLineIndex = pendingAutoCard ? getAutoLineIndex(pendingAutoCard, lines.length) : -1;
-  // 已推进到触发台词、但卡片尚未处理或被跳过：在卡片完成前不允许继续对话或进入作答
-  const atCardGate = Boolean(pendingAutoCard) && triggerLineIndex >= 0 && safeIndex >= triggerLineIndex;
   const autoCardFiredRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!pendingAutoCard || autoCardOpen) return;
-    if (!tw.done || safeIndex < triggerLineIndex) return;
+    if (!pendingAutoCard || autoCardOpen || !allShown) return;
     const key = `${node.id}:${pendingAutoCard.id}`;
     if (autoCardFiredRef.current === key) return;
-    autoCardFiredRef.current = key;
-    onOpenAutoCard(pendingAutoCard.id);
-  }, [pendingAutoCard, autoCardOpen, tw.done, safeIndex, triggerLineIndex, node.id, onOpenAutoCard]);
+    const timer = window.setTimeout(() => {
+      if (autoCardFiredRef.current === key) return;
+      autoCardFiredRef.current = key;
+      onOpenAutoCard(pendingAutoCard.id);
+    }, reducedMotion ? 0 : AUTO_CARD_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [pendingAutoCard, autoCardOpen, allShown, node.id, onOpenAutoCard, reducedMotion]);
 
-  const goNext = () => {
-    if (!hasMore) return;
-    setLineState({ nodeId: node.id, index: safeIndex + 1 });
-    sfx('advance');
-  };
+  const isFeedback = node.kind === 'feedback';
+  const isNarrative = node.kind === 'narrative';
+  const isDecisionKind = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
+  const revealLabel = REVEAL_LABEL[node.kind];
+  const showAdvance = isFeedback || isNarrative;
+  const showReveal = !showAdvance && isDecisionKind && Boolean(revealLabel);
+  const hasAlert = blocks.some((b) => b.alert);
+  const actionsLocked = Boolean(pendingAutoCard) || autoCardOpen;
 
-  const handleBodyClick = () => {
-    if (typeof window !== 'undefined' && window.getSelection()?.toString()) return;
-    if (!tw.done) {
-      tw.skip();
-      return;
-    }
-    if (atCardGate) return;
-    if (hasMore) goNext();
-  };
-
-  const actionsLocked = atCardGate || autoCardOpen;
-  const bodyTitle = !tw.done ? '点击立即显示全文' : atCardGate ? undefined : hasMore ? '点击继续' : undefined;
-  const bodyClickable = !tw.done || (!atCardGate && hasMore);
-  const fadeTransition = { duration: reducedMotion ? 0 : 0.22, ease: 'easeOut' as const };
-  const speaking: StageCharacter | null = isSystem ? null : (current.speaker as StageCharacter);
-  const bubbleSpeaker = current.speaker as BubbleSpeaker;
-  const tails = getBubbleTails(bubbleSpeaker, cast);
-
-  const footer = (
-    <>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
-        {node.knowledgeCards.slice(0, 2).map((kid) => {
-          const k = KNOWLEDGE_MAP[kid];
-          if (!k) return null;
-          return (
-            <button
-              key={kid}
-              type="button"
-              onClick={() => {
-                sfx('open');
-                onOpenKnowledge(kid);
-              }}
-              className="inline-flex min-h-[32px] items-center gap-1.5 text-[11.5px] text-cyanx/70 transition-colors hover:text-cyanx"
-              title={`查看知识卡：${k.title}`}
-            >
-              <Icon name="book-open" className="h-3 w-3" />
-              {k.title}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="ml-auto flex items-center gap-2">
-        {!tw.done && (
-          <button
-            type="button"
-            onClick={tw.skip}
-            className="inline-flex min-h-[36px] items-center gap-1.5 px-1.5 text-[12px] text-frost/55 transition-colors hover:text-cyanx"
-          >
-            <Icon name="eye" className="h-3.5 w-3.5" />
-            显示全文
-          </button>
-        )}
-        {tw.done && hasMore && !actionsLocked && (
-          <HoloButton size="sm" variant="primary" iconRight="chevron-right" onClick={goNext}>
-            继续
-          </HoloButton>
-        )}
-        {tw.done && isLast && (isFeedback || isNarrative) && !actionsLocked && (
-          <HoloButton
-            size="sm"
-            variant={isAlert ? 'danger' : 'primary'}
-            iconRight="arrow-right"
-            loading={advancing}
-            onClick={onAdvance}
-          >
-            {node.primaryActionLabel ?? '继续'}
-          </HoloButton>
-        )}
-        {tw.done && isLast && !isFeedback && !isNarrative && isDecisionKind && revealLabel && !actionsLocked && (
-          <HoloButton size="sm" variant="primary" iconRight="arrow-right" onClick={onRevealDecision}>
-            {revealLabel}
-          </HoloButton>
-        )}
-      </div>
-    </>
-  );
+  const shownBlocks = blocks.slice(0, shownCount);
+  const lastBlock = shownBlocks[shownBlocks.length - 1];
+  const speaking: StageCharacter | null =
+    lastBlock && lastBlock.kind === 'speech' ? (lastBlock.speaker as StageCharacter) : null;
+  const dataSpeaker = lastBlock ? (lastBlock.kind === 'speech' ? lastBlock.speaker : 'system') : 'system';
+  const fade = { duration: reducedMotion ? 0 : 0.22, ease: 'easeOut' as const };
 
   return (
     <div
       data-scene-dialogue="true"
-      data-speaker={current.speaker}
-      data-alert={isAlert || undefined}
+      data-speaker={dataSpeaker}
+      data-alert={hasAlert || undefined}
       className="relative min-h-0 w-full flex-1 overflow-hidden"
     >
       <CharacterStage cast={cast} speaking={speaking} mode="dialogue" reducedMotion={reducedMotion} />
@@ -193,56 +156,165 @@ export function SceneDialogue({
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-16 bg-gradient-to-t from-ink/70 to-transparent"
       />
 
-      <AnimatePresence mode="wait" initial={false}>
-        {isSystem ? (
-          <motion.div
-            key={`notice-${node.id}-${safeIndex}`}
-            initial={{ opacity: 0, y: reducedMotion ? 0 : -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: reducedMotion ? 0 : -4 }}
-            transition={fadeTransition}
-            className="pointer-events-none absolute inset-0 z-20"
+      <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center px-3 pb-3 pt-2 sm:px-6 sm:pb-4 sm:pt-3">
+        <div className="vn-surface pointer-events-auto flex max-h-full min-h-0 w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border-cyanx/20 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
+          <div
+            ref={logRef}
+            data-dialogue-log="true"
+            className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4"
           >
-            <SystemNotice
-              text={current.text}
-              displayed={tw.displayed}
-              typing={!tw.done}
-              alert={isAlert}
-              positionClass={NOTICE_POSITION}
-              bodyClickable={bodyClickable}
-              bodyTitle={bodyTitle}
-              onBodyClick={handleBodyClick}
-            >
-              {footer}
-            </SystemNotice>
-          </motion.div>
-        ) : (
-          <motion.div
-            key={`bubble-${node.id}-${safeIndex}`}
-            initial={{ opacity: 0, y: reducedMotion ? 0 : 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: reducedMotion ? 0 : 4 }}
-            transition={fadeTransition}
-            className="pointer-events-none absolute inset-0 z-20"
-          >
-            <SpeechBubble
-              speaker={bubbleSpeaker}
-              text={current.text}
-              displayed={tw.displayed}
-              typing={!tw.done}
-              alert={isAlert}
-              positionClass={getBubblePosition(bubbleSpeaker, cast)}
-              tailMobile={tails.mobile}
-              tailDesktop={tails.desktop}
-              bodyClickable={bodyClickable}
-              bodyTitle={bodyTitle}
-              onBodyClick={handleBodyClick}
-            >
-              {footer}
-            </SpeechBubble>
-          </motion.div>
+            {shownBlocks.map((block, index) => (
+              <motion.div
+                key={`${node.id}-${index}`}
+                initial={{ opacity: 0, y: reducedMotion ? 0 : 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={fade}
+                className="min-w-0"
+              >
+                {block.kind === 'system' ? (
+                  <SystemBlock block={block} />
+                ) : (
+                  <SpeechBlock block={block} />
+                )}
+              </motion.div>
+            ))}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-cyanx/15 bg-ink/45 px-4 py-2.5 sm:px-5">
+            <span className="min-w-0 flex-1 truncate text-[11px] leading-relaxed tracking-[0.04em] text-frost/45">
+              {!allShown
+                ? '正在呈现对话…'
+                : autoCardOpen
+                  ? '科普卡片已打开，关闭后回到当前剧情'
+                  : pendingAutoCard
+                    ? '科普卡片即将弹出…'
+                    : isDecisionKind
+                      ? '阅读以上内容后，点击右侧按钮开始作答'
+                      : ''}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              {showAdvance && (
+                <HoloButton
+                  size="sm"
+                  variant={hasAlert && lastBlock?.alert ? 'danger' : 'primary'}
+                  iconRight="arrow-right"
+                  loading={advancing}
+                  disabled={!allShown || actionsLocked}
+                  onClick={onAdvance}
+                  data-testid="dialogue-primary"
+                >
+                  {node.primaryActionLabel ?? '继续'}
+                </HoloButton>
+              )}
+              {showReveal && revealLabel && (
+                <HoloButton
+                  size="sm"
+                  variant="primary"
+                  iconRight="arrow-right"
+                  disabled={!allShown || actionsLocked}
+                  onClick={onRevealDecision}
+                  data-testid="dialogue-primary"
+                >
+                  {revealLabel}
+                </HoloButton>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SpeechBlock({ block }: { block: Extract<DialogueBlock, { kind: 'speech' }> }): JSX.Element {
+  const meta = BUBBLE_SPEAKER_META[block.speaker];
+  return (
+    <div
+      role="group"
+      aria-label={`${meta.name} 的对话`}
+      data-speaker={block.speaker}
+      data-bubble="true"
+      data-alert={block.alert || undefined}
+      className="min-w-0"
+    >
+      <div className="flex items-center gap-2">
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${block.alert ? 'bg-alertx' : meta.dotClass}`} />
+        <span
+          className={`font-hud text-[12px] font-semibold leading-none tracking-[0.16em] ${
+            block.alert ? 'text-[#ffb9c0]' : meta.nameClass
+          }`}
+        >
+          {meta.name}
+        </span>
+        {block.alert && (
+          <span className="text-[10.5px] font-medium leading-none tracking-[0.12em] text-alertx/90">系统警报</span>
         )}
-      </AnimatePresence>
+        <span className="ml-auto hidden pl-4 text-[10.5px] leading-none tracking-[0.08em] text-frost/35 sm:inline">
+          {meta.role}
+        </span>
+      </div>
+      <div className="mt-1.5 space-y-1.5">
+        {block.texts.map((text, i) => (
+          <p
+            key={i}
+            className={`whitespace-pre-wrap text-[14.5px] leading-[1.75] sm:text-[15px] sm:leading-[1.8] ${
+              block.alert ? 'text-[#ffd3d7]' : 'text-frost/90'
+            }`}
+          >
+            {text}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SystemBlock({ block }: { block: Extract<DialogueBlock, { kind: 'system' }> }): JSX.Element {
+  const system = CHARACTER_ASSETS.system;
+  return (
+    <div
+      role="group"
+      aria-label="科研终端系统通知"
+      data-notice="true"
+      data-alert={block.alert || undefined}
+      className={`min-w-0 border-l-2 py-0.5 pl-3 ${
+        block.alert ? 'border-alertx/90' : 'border-cyanx/55'
+      }`}
+    >
+      <div className="flex items-center gap-2">
+        <img
+          src={system.src}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className={`h-5 w-5 shrink-0 select-none object-contain ${
+            block.alert
+              ? 'drop-shadow-[0_0_10px_rgba(255,82,99,0.45)]'
+              : 'drop-shadow-[0_0_10px_rgba(0,217,255,0.4)]'
+          }`}
+        />
+        <span className="font-hud text-[11.5px] font-semibold leading-none tracking-[0.16em] text-frost/75">
+          科研终端
+        </span>
+        <span className="text-frost/25">/</span>
+        {block.alert ? (
+          <span className="text-[10.5px] font-semibold leading-none tracking-[0.14em] text-alertx">系统警报</span>
+        ) : (
+          <span className="text-[10.5px] leading-none tracking-[0.14em] text-frost/50">系统通知</span>
+        )}
+      </div>
+      <div className="mt-1.5 space-y-1">
+        {block.texts.map((text, i) => (
+          <p
+            key={i}
+            className={`whitespace-pre-wrap text-[13.5px] leading-[1.75] sm:text-[14px] ${
+              block.alert ? 'text-[#ffd3d7]' : 'text-frost/85'
+            }`}
+          >
+            {text}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

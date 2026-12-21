@@ -71,7 +71,7 @@ describe('演示数据生成', () => {
       expect(q06.skipped).toBe(false);
       expect(q06.answerData).toMatchObject({
         selected: q06.optionIds,
-        presentationOrder: getQ06PresentationOrder(s.id),
+        presentationOrder: getQ06PresentationOrder(),
         submitted: true,
         submittedAt: q06.answeredAt,
       });
@@ -81,7 +81,7 @@ describe('演示数据生成', () => {
 
       expect(s.answers.Q16!.optionIds).toHaveLength(3);
       expect(new Set(s.answers.Q16!.optionIds).size).toBe(3);
-      expect(s.answers.Q16!.optionIds.every((id) => 'ABCDEFGH'.includes(id))).toBe(true);
+      expect(s.answers.Q16!.optionIds.every((id) => 'ABCDEFG'.includes(id))).toBe(true);
 
       expect(s.answers.Q08!.optionIds[0]).toMatch(/^T[1-6]$/);
       TRUST_IDS.forEach((qid) => {
@@ -97,8 +97,12 @@ describe('演示数据生成', () => {
       expect(answerKeys).toContain('Q17');
       expect(s.branch.collaborationMode).toBe('assistant');
 
-      expect(['A', 'B', 'C', 'D', 'E']).toContain(s.answers.Q15!.optionIds[0]);
+      expect(['A', 'B', 'C', 'D']).toContain(s.answers.Q15!.optionIds[0]);
       expect(DIRECTION_ORDER).toContain(s.branch.directionId);
+      expect(s.branch.directionAssignedBySystem).toBe(false);
+      expect(['A', 'B', 'C']).toContain(s.branch.initialProtocol);
+      expect(s.answers.Q01!.optionIds[0]).not.toBe('E');
+      expect(s.answers.Q04!.optionIds[0]).not.toBe('D');
       const q17 = s.answers.Q17!;
       if (q17.skipped) {
         expect(q17.answerText).toBe('');
@@ -154,9 +158,10 @@ describe('管理端统计 computeAdminStats', () => {
     const byId = Object.fromEntries(stats.questions.map((q) => [q.questionId, q]));
 
     const q01 = byId.Q01;
-    expect(q01.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(q01.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
     expect(q01.options.reduce((s, o) => s + o.count, 0)).toBe(24);
     expect(q01.options.reduce((s, o) => s + o.ratio, 0)).toBeCloseTo(1, 10);
+    expect(q01.extras).toEqual([]);
 
     const q02 = byId.Q02;
     expect(q02.averagePerOption).toHaveLength(5);
@@ -172,7 +177,7 @@ describe('管理端统计 computeAdminStats', () => {
     const q06 = byId.Q06;
     expect(q06.kind).toBe('priority-pair');
     expect(q06.options.map((o) => o.id)).toEqual(REPORT_IDS);
-    expect(q06.options.map((o) => o.label)).toEqual(['预测依据', '分析过程', '出错可能', '人工审核情况', '独立验证状态']);
+    expect(q06.options.map((o) => o.label)).toEqual(['预测依据', '推理过程', '出错可能', '专业人员审核', '真实实验验证']);
     expect(q06.extras).toHaveLength(0);
     expect(q06.averageSelected).not.toBeNull();
     expect(q06.averageSelected!).toBeCloseTo(2, 10);
@@ -187,13 +192,14 @@ describe('管理端统计 computeAdminStats', () => {
     expect(q06.note).toContain('不解释为信任或风险认知的绝对水平');
 
     const q15 = byId.Q15;
-    expect(q15.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(q15.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D']);
     expect(q15.options.reduce((s, o) => s + o.count, 0)).toBe(24);
     expect(q15.extras).toHaveLength(4);
     expect(q15.extras.reduce((s, o) => s + o.count, 0)).toBe(24);
 
     const q16 = byId.Q16;
-    expect(q16.options).toHaveLength(8);
+    expect(q16.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+    expect(q16.options).toHaveLength(7);
     expect(q16.options.reduce((s, o) => s + o.count, 0)).toBe(72);
     expect(q16.options.reduce((s, o) => s + o.ratio, 0)).toBeCloseTo(3, 10);
 

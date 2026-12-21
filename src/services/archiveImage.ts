@@ -148,101 +148,106 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   });
   y += 82;
 
-  const drawSection = (title: string, lines: string[], lineHeight = 34, size = 21, maxLines = 6): void => {
+  const drawSection = (title: string, lines: string[], lineHeight = 34, size = 21, maxLines = 4): void => {
     ctx.fillStyle = 'rgba(0, 217, 255, 0.78)';
-    ctx.font = `600 18px ${SANS}`;
+    ctx.font = `600 17px ${SANS}`;
     ctx.fillText(title, PAD_X, y);
-    y += 12;
+    y += 10;
     ctx.strokeStyle = 'rgba(0, 217, 255, 0.22)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(PAD_X, y);
     ctx.lineTo(PAD_X + 44, y);
     ctx.stroke();
-    y += 24;
+    y += 26;
     ctx.fillStyle = 'rgba(230, 241, 255, 0.88)';
     ctx.font = `500 ${size}px ${SANS}`;
     for (const line of lines.slice(0, maxLines)) {
       ctx.fillText(line, PAD_X, y);
       y += lineHeight;
     }
-    y += 16;
+    y += 22;
   };
+
+  // 科研协作风格标签（趣味性总结，不设优劣等级）
+  const tag = profile.collaborationTag;
+  const tagDesc = wrapText(ctx, tag.description, CONTENT_W - 48).slice(0, 3);
+  const tagBoxH = 140 + tagDesc.length * 30 + 14;
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.06)';
+  ctx.fillRect(PAD_X, y - 30, CONTENT_W, tagBoxH);
+  ctx.strokeStyle = 'rgba(0, 217, 255, 0.38)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(PAD_X + 0.5, y - 29.5, CONTENT_W - 1, tagBoxH - 1);
+  ctx.fillStyle = 'rgba(0, 217, 255, 0.8)';
+  ctx.font = `600 16px ${SANS}`;
+  ctx.fillText('科研协作风格 · 趣味性总结，非科学人格测评', PAD_X + 24, y);
+  ctx.fillStyle = '#E6F1FF';
+  ctx.font = `700 42px ${SANS}`;
+  ctx.fillText(tag.label, PAD_X + 24, y + 56);
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.68)';
+  ctx.font = `500 19px ${SANS}`;
+  ctx.fillText(tag.tagline, PAD_X + 24, y + 88);
+  ctx.fillStyle = 'rgba(230, 241, 255, 0.84)';
+  ctx.font = `500 19px ${SANS}`;
+  let tagY = y + 122;
+  tagDesc.forEach((line) => {
+    ctx.fillText(line, PAD_X + 24, tagY);
+    tagY += 30;
+  });
+  y += tagBoxH - 30 + 30;
 
   ctx.font = `500 21px ${SANS}`;
 
   // 01 研究方向
   const dirText = `研究方向：${profile.direction?.title ?? '未记录'}${
-    profile.directionAssignedBySystem ? '（由系统随机分配）' : ''
-  } · 协作模式：${profile.collaborationModeLabel}`;
-  drawSection('01 · 研究方向', wrapText(ctx, dirText, CONTENT_W), 34, 21, 3);
+    profile.direction ? ` · ${profile.direction.programName}` : ''
+  }${profile.directionAssignedBySystem ? '（由系统随机分配）' : ''}；协作模式：${profile.collaborationModeLabel}`;
+  drawSection('01 · 研究方向', wrapText(ctx, dirText, CONTENT_W), 34, 21, 2);
 
-  // 02 对虚拟细胞与 AI 的期待
+  // 02 能力期待
+  const upgradeText = `优先升级：${profile.topUpgradeLabels.length > 0 ? profile.topUpgradeLabels.join('、') : '未记录'}；6 点分配：${profile.upgradeAllocation
+    .map((u) => `${u.label} ${u.points} 点`)
+    .join('，')}`;
+  drawSection('02 · 能力期待', wrapText(ctx, upgradeText, CONTENT_W), 34, 21, 3);
+
+  // 03 自主权限
+  const permLines = [
+    `初始协作协议：${profile.initialProtocolLabel}`,
+    `最终权限：${profile.finalPermissionSummary}${profile.permissionChanged ? '（与初始设置不同）' : '（与初始设置一致）'}`,
+    `预测偏差后的授权调整：${profile.reauthChoiceLabel}`,
+  ].flatMap((l) => wrapText(ctx, l, CONTENT_W));
+  drawSection('03 · 自主权限', permLines, 34, 21, 4);
+
+  // 04 信息关注点
+  const focusLine = `报告优先了解：${
+    profile.reportFocus.length > 0 ? profile.reportFocus.map((r) => r.shortTitle).join('、') : '未记录'
+  }`;
+  const attitudeLine = `意外结果处理：${profile.incidentChoiceLabel}；报告公开发布倾向：${profile.publishChoiceLabel}`;
+  drawSection('04 · 信息关注点', [focusLine, attitudeLine].flatMap((l) => wrapText(ctx, l, CONTENT_W)), 34, 21, 3);
+
+  // 05 风险防护偏好
   drawSection(
-    '02 · 对虚拟细胞与 AI 的期待',
-    profile.expectationPoints.flatMap((p) => wrapText(ctx, `${p.label}：${p.value}`, CONTENT_W)),
-    34,
-    21,
-    4,
-  );
-
-  // 03 AI 自主权限设置倾向
-  const permLines = profile.permissionPoints.flatMap((p, i) => {
-    const suffix =
-      i === 1 && profile.finalPermissions ? (profile.permissionChanged ? '（相对初始已调整）' : '（与初始一致）') : '';
-    return wrapText(ctx, `${p.label}：${p.value}${suffix}`, CONTENT_W);
-  });
-  drawSection('03 · AI 自主权限设置倾向', permLines, 34, 21, 5);
-
-  // 04 研究报告信息关注重点
-  const focusLine =
-    profile.reportFocus.length > 0
-      ? `优先了解的两项：${profile.reportFocus.map((r) => r.question).join('；')}`
-      : '优先了解的两项：未记录';
-  const orderLine =
-    profile.reportPresentationOrder.length > 0
-      ? `五个问题的首次呈现顺序：${profile.reportPresentationOrder.join(' → ')}`
-      : '五个问题的首次呈现顺序：未作答';
-  drawSection(
-    '04 · 研究报告信息关注重点',
-    [focusLine, orderLine].flatMap((l) => wrapText(ctx, l, CONTENT_W)),
-    34,
-    21,
-    4,
-  );
-
-  // 05 四轮信任变化轨迹
-  const trustLine = profile.trustPoints
-    .map((p) => `${p.shortLabel}：${p.optionId ? p.trustLabel : '未记录'}`)
-    .join(' → ');
-  drawSection('05 · 四轮信任变化轨迹', wrapText(ctx, trustLine, CONTENT_W), 34, 21, 3);
-
-  // 06 对 AI 科研协作的主要顾虑
-  drawSection(
-    '06 · 对 AI 科研协作的主要顾虑',
-    profile.concernPoints.flatMap((p) => wrapText(ctx, `${p.label}：${p.value}`, CONTENT_W)),
-    34,
-    21,
-    4,
-  );
-
-  // 07 选择的安全保障措施
-  drawSection(
-    '07 · 选择的安全保障措施',
-    wrapText(ctx, profile.safeguardLabels.join(' / ') || '未记录', CONTENT_W),
+    '05 · 风险防护偏好',
+    wrapText(ctx, `优先保障机制：${profile.safeguardLabels.join(' / ') || '未记录'}`, CONTENT_W),
     34,
     21,
     2,
   );
 
-  // 08 给未来的一封信
+  // 06 四轮信任变化曲线
+  const trustLine = profile.trustPoints
+    .map((p) => `${p.shortLabel}：${p.optionId ? p.trustLabel : '未记录'}`)
+    .join(' → ');
+  drawSection('06 · 四轮信任变化曲线', wrapText(ctx, trustLine, CONTENT_W), 34, 21, 2);
+
+  // 07 给未来科研伙伴的一封信
   const letterLines = profile.letterText
-    ? wrapText(ctx, `“${truncate(profile.letterText, 110)}”`, CONTENT_W).slice(0, 2)
+    ? wrapText(ctx, `“${truncate(profile.letterText, 96)}”`, CONTENT_W).slice(0, 2)
     : [profile.letterSkipped ? '（你选择了跳过这封选填信件）' : '（尚未填写，欢迎在协作档案页留下选填信件）'];
-  drawSection('08 · 给未来科研伙伴的一封信', letterLines, 34, 21, 2);
+  drawSection('07 · 给未来科研伙伴的一封信', letterLines, 34, 21, 2);
 
   // 结束语
-  drawSection('CELL-01 结束语', wrapText(ctx, truncate(profile.closingMessage, 190), CONTENT_W).slice(0, 3), 34, 21, 3);
+  drawSection('CELL-01 结束语', wrapText(ctx, truncate(profile.closingMessage, 170), CONTENT_W).slice(0, 3), 34, 21, 3);
 
   // 页脚
   const footerY = CARD_HEIGHT - 96;
@@ -254,7 +259,7 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   ctx.stroke();
   ctx.fillStyle = 'rgba(230, 241, 255, 0.5)';
   ctx.font = `400 17px ${SANS}`;
-  ctx.fillText('本档案仅呈现本次虚构科幻科研模拟中的选择与变化，不构成人格分类、价值评判或知识评分。', PAD_X, footerY);
+  ctx.fillText('科研协作风格标签仅为趣味性总结，不构成科学人格测评或价值评判；实验与预测均为模拟演示。', PAD_X, footerY);
   ctx.fillStyle = 'rgba(0, 217, 255, 0.65)';
   ctx.font = `600 16px ${DISPLAY}`;
   ctx.fillText(`CELL-01 · ${profile.sessionId}`, PAD_X, footerY + 30);

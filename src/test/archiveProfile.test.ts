@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildArchiveProfile, buildFinalPermissions } from '../game/resultGenerator';
+import {
+  COLLABORATION_TAG_META,
+  buildArchiveProfile,
+  buildCollaborationTag,
+  buildFinalPermissions,
+  scoreCollaborationTag,
+} from '../game/resultGenerator';
 import { getInitialPermissions, getQ06PresentationOrder, getReauthOption } from '../game/branching';
 import { REPORT_INFO_ITEMS, TRUST_STAGES } from '../data/questions';
-import { makeSession } from './helpers';
-import type { BranchState, GameSession } from '../game/types';
+import { makeSession, type SessionSpec } from './helpers';
+import type { BranchState, CollaborationTagId, GameSession } from '../game/types';
 
 describe('结局档案 buildArchiveProfile', () => {
   it('默认会话的档案字段完整且自洽', () => {
@@ -57,10 +63,11 @@ describe('结局档案 buildArchiveProfile', () => {
         question: '你的预测有没有可能出错？',
       },
     ]);
-    const expectedOrder = getQ06PresentationOrder(session.id).map(
+    const expectedOrder = getQ06PresentationOrder().map(
       (id) => REPORT_INFO_ITEMS.find((item) => item.id === id)!.shortTitle,
     );
     expect(profile.reportPresentationOrder).toEqual(expectedOrder);
+    expect(profile.reportPresentationOrder).toEqual(['预测依据', '推理过程', '出错可能', '专业人员审核', '真实实验验证']);
     expect(profile.reportPresentationOrder).toHaveLength(5);
 
     expect(profile.safeguardLabels).toHaveLength(3);
@@ -108,20 +115,23 @@ describe('结局档案 buildArchiveProfile', () => {
     const session = makeSession({ q06: ['validation', 'process'] });
     const profile = buildArchiveProfile(session);
     expect(profile.inspectedOrder).toEqual([
-      { id: 'validation', label: '独立验证状态' },
-      { id: 'process', label: '分析过程' },
+      { id: 'validation', label: '真实实验验证' },
+      { id: 'process', label: '推理过程' },
     ]);
     expect(profile.reportFocus.map((r) => r.code)).toEqual(['Q5', 'Q2']);
     expect(profile.reportFocus[0].question).toBe('这个结果在真实实验中得到证实了吗？');
     expect(profile.reportPresentationOrder).toEqual(
-      getQ06PresentationOrder(session.id).map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id)!.shortTitle),
+      getQ06PresentationOrder().map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id)!.shortTitle),
     );
+    expect(profile.reportPresentationOrder).toEqual(['预测依据', '推理过程', '出错可能', '专业人员审核', '真实实验验证']);
   });
 
-  it('Q01 选择 E 时标记为系统随机分配', () => {
-    const profile = buildArchiveProfile(makeSession({ directionOption: 'E' }));
+  it('历史存档中由系统随机分配的记录保留标注', () => {
+    const legacy = makeSession();
+    legacy.branch = { ...legacy.branch, directionAssignedBySystem: true };
+    const profile = buildArchiveProfile(legacy);
     expect(profile.directionAssignedBySystem).toBe(true);
-    expect(profile.directionChoiceLabel.startsWith('暂无明确偏好，由系统随机分配 → ')).toBe(true);
+    expect(profile.directionChoiceLabel.startsWith('由系统随机分配 → ')).toBe(true);
     expect(profile.directionChoiceLabel).toContain(profile.direction?.title ?? '');
   });
 
@@ -241,5 +251,189 @@ describe('结局档案 buildArchiveProfile', () => {
     expect(profile.closingMessage).toContain('谢谢你的参与');
     expect(profile.closingMessage).not.toContain('已经封存');
     expect(profile.closingMessage).not.toContain('最初选择了');
+  });
+});
+
+describe('科研协作人格标签（趣味性总结）', () => {
+  const ALL_TAG_IDS: CollaborationTagId[] = [
+    'cautious-verifier',
+    'open-explorer',
+    'human-ai-collaborator',
+    'rational-supervisor',
+    'innovation-pioneer',
+    'steady-practitioner',
+  ];
+
+  const TAG_CASES: { spec: SessionSpec; expected: CollaborationTagId; label: string }[] = [
+    {
+      spec: {
+        allocation: { efficiency: 1, reliability: 4, discovery: 0, transparency: 1, usability: 0 },
+        protocol: 'A',
+        q05: 'D',
+        q06: ['limitations', 'validation'],
+        q07: 'A',
+        q15Choice: 'D',
+        q16: ['A', 'C', 'F'],
+        trust: { Q08: 'T2', Q11: 'T2', Q12: 'T2', Q14: 'T1' },
+      },
+      expected: 'cautious-verifier',
+      label: '谨慎求证者',
+    },
+    {
+      spec: {
+        allocation: { efficiency: 0, reliability: 0, discovery: 3, transparency: 2, usability: 1 },
+        protocol: 'A',
+        q05: 'C',
+        q06: ['basis', 'process'],
+        q07: 'C',
+        q15Choice: 'C',
+        q16: ['G', 'B', 'E'],
+        trust: { Q08: 'T4', Q11: 'T4', Q12: 'T5', Q14: 'T4' },
+      },
+      expected: 'open-explorer',
+      label: '开放探索者',
+    },
+    {
+      spec: {
+        allocation: { efficiency: 2, reliability: 0, discovery: 0, transparency: 1, usability: 3 },
+        protocol: 'B',
+        q05: 'B',
+        q06: ['basis', 'process'],
+        q07: 'B',
+        q15Choice: 'A',
+        q16: ['B', 'C', 'G'],
+        trust: { Q08: 'T3', Q11: 'T4', Q12: 'T4', Q14: 'T4' },
+      },
+      expected: 'human-ai-collaborator',
+      label: '人机协同派',
+    },
+    {
+      spec: {
+        allocation: { efficiency: 2, reliability: 1, discovery: 1, transparency: 0, usability: 2 },
+        protocol: 'B',
+        q05: 'D',
+        q06: ['process', 'human_review'],
+        q07: 'D',
+        q15Choice: 'D',
+        q16: ['C', 'F', 'D'],
+        trust: { Q08: 'T1', Q11: 'T2', Q12: 'T2', Q14: 'T2' },
+      },
+      expected: 'rational-supervisor',
+      label: '理性监督者',
+    },
+    {
+      spec: {
+        allocation: { efficiency: 3, reliability: 0, discovery: 3, transparency: 0, usability: 0 },
+        protocol: 'C',
+        q05: 'C',
+        q06: ['basis', 'process'],
+        q07: 'C',
+        q15Choice: 'C',
+        q16: ['G', 'B', 'E'],
+        trust: { Q08: 'T4', Q11: 'T5', Q12: 'T4', Q14: 'T5' },
+      },
+      expected: 'innovation-pioneer',
+      label: '创新先行者',
+    },
+    {
+      spec: {
+        allocation: { efficiency: 2, reliability: 3, discovery: 0, transparency: 0, usability: 1 },
+        protocol: 'B',
+        q05: 'B',
+        q06: ['limitations', 'validation'],
+        q07: 'B',
+        q15Choice: 'A',
+        q16: ['A', 'E', 'F'],
+      },
+      expected: 'steady-practitioner',
+      label: '稳健实践者',
+    },
+  ];
+
+  it('默认会话生成稳健实践者标签，档案携带同一标签且描述基于真实作答', () => {
+    const session = makeSession();
+    const profile = buildArchiveProfile(session);
+    expect(profile.collaborationTag).toEqual(buildCollaborationTag(session));
+    expect(profile.collaborationTag.id).toBe('steady-practitioner');
+    expect(profile.collaborationTag.label).toBe('稳健实践者');
+    expect(profile.collaborationTag.tagline).toBe('稳扎稳打，把可靠性放在前面');
+    const desc = profile.collaborationTag.description;
+    expect(desc).toContain('你最希望优先升级「预测可靠性」');
+    expect(desc).toContain('在权限上签署了「分级授权」');
+    expect(desc).toContain('最终权限为「分级授权（常规操作自主，重要调整需确认）」');
+    expect(desc).toContain('经历预测偏差后，你选择「保持原有权限」');
+    expect(desc).toContain('四轮信任判断在四个阶段保持一致（一般）');
+    expect(desc).not.toContain('与初始设置不同');
+    expect(desc.endsWith(COLLABORATION_TAG_META['steady-practitioner'].closing)).toBe(true);
+  });
+
+  it('六种典型选择组合分别映射到六个标签（仅作趣味总结，无优劣等级）', () => {
+    expect(new Set(TAG_CASES.map((c) => c.expected)).size).toBe(6);
+    expect(new Set(TAG_CASES.map((c) => c.label)).size).toBe(6);
+    expect(ALL_TAG_IDS.map((id) => COLLABORATION_TAG_META[id].label).sort()).toEqual(
+      TAG_CASES.map((c) => c.label).sort(),
+    );
+    for (const { spec, expected, label } of TAG_CASES) {
+      const session = makeSession(spec);
+      const result = scoreCollaborationTag(session);
+      expect(result.id, label).toBe(expected);
+      const top = Math.max(...ALL_TAG_IDS.map((id) => result.scores[id]));
+      expect(result.scores[expected]).toBe(top);
+      const tag = buildCollaborationTag(session);
+      expect(tag.id).toBe(expected);
+      expect(tag.label).toBe(label);
+      expect(tag.tagline).toBe(COLLABORATION_TAG_META[expected].tagline);
+      expect(tag.description.length).toBeGreaterThan(40);
+      expect(tag.description).toContain('你最希望优先升级');
+      expect(tag.description).toContain('四轮信任判断');
+      // 同一会话重复计算结果完全一致，不存在随机成分
+      expect(scoreCollaborationTag(session)).toEqual(result);
+      expect(buildCollaborationTag(session)).toEqual(tag);
+    }
+  });
+
+  it('分数并列时按固定优先级确定性选出一个标签', () => {
+    const session = makeSession();
+    const { id, scores } = scoreCollaborationTag(session);
+    expect(scores['steady-practitioner']).toBe(scores['human-ai-collaborator']);
+    expect(id).toBe('steady-practitioner');
+    for (let i = 0; i < 5; i += 1) {
+      expect(scoreCollaborationTag(makeSession()).id).toBe(id);
+    }
+  });
+
+  it('权限调整与信任变化如实写入标签描述', () => {
+    const tightened = buildCollaborationTag(makeSession({ protocol: 'C', q15Choice: 'B', trust: { Q08: 'T2', Q11: 'T4', Q12: 'T2', Q14: 'T3' } }));
+    expect(tightened.description).toContain('在权限上签署了「范围授权」');
+    expect(tightened.description).toContain('最终权限为「已暂停方案调整（保留：常规分析操作、提出研究假设）」（与初始设置不同）');
+    expect(tightened.description).toContain('经历预测偏差后，你选择「收紧自主权限」');
+    expect(tightened.description).toContain('四轮信任判断从「比较不信任」到「一般」，整体趋于上升');
+
+    const unknown = buildCollaborationTag(makeSession({ trust: { Q08: 'T6', Q11: 'T6', Q12: 'T6', Q14: 'T6' } }));
+    expect(ALL_TAG_IDS).toContain(unknown.id);
+    expect(unknown.description).toContain('你在四个阶段都选择了「信息不足，无法判断」。');
+
+    const mixed = buildCollaborationTag(makeSession({ trust: { Q08: 'T4', Q11: 'T6', Q12: 'T2', Q14: 'T4' } }));
+    expect(mixed.description).toContain('四轮信任判断从「比较信任」到「比较信任」，有升有降（其中包含「信息不足，无法判断」的选择）。');
+
+    const falling = buildCollaborationTag(makeSession({ trust: { Q08: 'T5', Q11: 'T5', Q12: 'T4', Q14: 'T2' } }));
+    expect(falling.description).toContain('四轮信任判断从「非常信任」到「比较不信任」，整体趋于谨慎');
+  });
+
+  it('空会话也返回合法标签且描述安全回退', () => {
+    const empty = {
+      ...makeSession(),
+      answers: {},
+      branch: {},
+    } as GameSession;
+    const tag = buildCollaborationTag(empty);
+    expect(ALL_TAG_IDS).toContain(tag.id);
+    expect(tag.id).toBe('cautious-verifier');
+    expect(tag.label).toBe('谨慎求证者');
+    expect(tag.description).toContain('你尚未记录明确的功能升级偏好，尚未签署协作协议。');
+    expect(tag.description).toContain('你还没有留下信任判断。');
+    expect(tag.description).not.toContain('NaN');
+    expect(tag.description).not.toContain('undefined');
+    expect(buildArchiveProfile(empty).collaborationTag).toEqual(tag);
   });
 });

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
 import { MAIN_QUESTIONS } from '../data/questions';
+import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, getUnlockedCardIds } from '../data/knowledge';
 import { COMPLETE_NODE_ID, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
@@ -16,7 +17,7 @@ import {
   ChapterIntro,
   ExitConfirm,
   KnowledgeAutoCard,
-  KnowledgeModal,
+  ScienceBoxModal,
   StoryMenu,
 } from '../components/story/StoryOverlays';
 import { InteractionSwitch } from '../components/interactions/InteractionSwitch';
@@ -28,6 +29,17 @@ import { useSfx } from '../hooks/useSfx';
 import { playSfx } from '../services/sound';
 import type { ChapterDef, ChapterId, GameSettings, KnowledgeId } from '../game/types';
 
+interface CardFlyerState {
+  id: number;
+  code: string;
+  title: string;
+  isResearch: boolean;
+  from: { left: number; top: number; width: number };
+  to: { x: number; y: number };
+}
+
+const FLYER_HEIGHT = 52;
+
 export default function StoryPage(): JSX.Element {
   const navigate = useNavigate();
   const hydrated = useGameStore((s) => s.hydrated);
@@ -37,19 +49,20 @@ export default function StoryPage(): JSX.Element {
   const advance = useGameStore((s) => s.advance);
   const markCardShown = useGameStore((s) => s.markCardShown);
   const markCardOpened = useGameStore((s) => s.markCardOpened);
-  const markCardSkipped = useGameStore((s) => s.markCardSkipped);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const sfx = useSfx();
 
-  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [knowledgeFocus, setKnowledgeFocus] = useState<KnowledgeId | null>(null);
+  const [scienceBoxOpen, setScienceBoxOpen] = useState(false);
+  const [scienceBoxFocus, setScienceBoxFocus] = useState<KnowledgeId | null>(null);
   const [autoCardId, setAutoCardId] = useState<KnowledgeId | null>(null);
-  const [autoCardBusy, setAutoCardBusy] = useState<'continue' | 'skip' | null>(null);
+  const [autoCardBusy, setAutoCardBusy] = useState(false);
+  const [flyer, setFlyer] = useState<CardFlyerState | null>(null);
+  const [boxPulse, setBoxPulse] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
   const [advancing, setAdvancing] = useState(false);
-  // 剧情阶段：先逐步呈现角色对话（story），对话结束后再进入决策面板（decision）。
+  // 剧情阶段：先一次性呈现完整对话（story），再由主按钮进入决策面板（decision）。
   // 以节点 id 记录，节点切换后自动回到剧情阶段。
   const [decisionNodeId, setDecisionNodeId] = useState<string | null>(null);
   const lastChapterRef = useRef<ChapterId | null>(null);
@@ -63,6 +76,19 @@ export default function StoryPage(): JSX.Element {
   const stageLines = useMemo(() => (node && ctx ? getStageLines(node, ctx) : null), [node?.id]);
   const cast = useMemo<StageCharacter[]>(() => (stageLines ? getSceneCast(stageLines) : ['player']), [stageLines]);
 
+  // 科普箱解锁状态：来自已保存的会话（刷新/断点续玩后保留），自由查阅卡（K04）始终可用
+  const unlockedIds = useMemo(
+    () =>
+      getUnlockedCardIds(
+        new Set<KnowledgeId>([
+          ...(session?.cardsSeen ?? []),
+          ...(session?.cardsOpened ?? []),
+          ...(session?.cardsSkipped ?? []),
+        ]),
+      ),
+    [session?.cardsSeen, session?.cardsOpened, session?.cardsSkipped],
+  );
+
   useEffect(() => {
     if (!hydrated) return;
     if (!session) {
@@ -73,6 +99,12 @@ export default function StoryPage(): JSX.Element {
       navigate('/archive', { replace: true });
     }
   }, [hydrated, session, navigate]);
+
+  useEffect(() => {
+    if (!boxPulse) return;
+    const timer = window.setTimeout(() => setBoxPulse(false), 640);
+    return () => window.clearTimeout(timer);
+  }, [boxPulse]);
 
   const chapterId = node?.chapterId ?? null;
   useEffect(() => {
@@ -91,10 +123,13 @@ export default function StoryPage(): JSX.Element {
 
   const onIntroDone = useCallback(() => setIntro(null), []);
 
-  const openKnowledge = useCallback((id: KnowledgeId | null) => {
-    setKnowledgeFocus(id);
-    setKnowledgeOpen(true);
-  }, []);
+  const openScienceBox = useCallback(
+    (focus: KnowledgeId | null = null) => {
+      setScienceBoxFocus(focus);
+      setScienceBoxOpen(true);
+    },
+    [],
+  );
 
   const handleOpenAutoCard = useCallback(
     (id: KnowledgeId) => {
@@ -109,31 +144,41 @@ export default function StoryPage(): JSX.Element {
 
   const handleAutoCardContinue = useCallback(async () => {
     if (!autoCardId || autoCardBusy) return;
-    setAutoCardBusy('continue');
+    setAutoCardBusy(true);
+    const id = autoCardId;
+    const card = KNOWLEDGE_MAP[id];
+    const sourceEl = typeof document !== 'undefined' ? document.querySelector('[data-knowledge-auto]') : null;
+    const sourceRect = sourceEl?.getBoundingClientRect() ?? null;
+    const anchorEl = typeof document !== 'undefined' ? document.querySelector('[data-science-box-anchor]') : null;
+    const anchorRect = anchorEl?.getBoundingClientRect() ?? null;
     try {
-      await markCardOpened(autoCardId);
+      await markCardOpened(id);
     } catch (error) {
       console.error('[CELL-01] 记录科普卡片阅读状态失败', error);
     } finally {
-      setAutoCardBusy(null);
+      setAutoCardBusy(false);
       setAutoCardId(null);
       sfx('tap');
+      // 卡片缩小、移动并收回科普箱的简短动画（约 0.46s，不阻塞操作，不额外增加等待）
+      if (card && sourceRect && anchorRect && !settings.reducedMotion && sourceRect.width > 0) {
+        setFlyer({
+          id: Date.now(),
+          code: card.code,
+          title: card.title,
+          isResearch: card.category === 'research',
+          from: { left: sourceRect.left, top: sourceRect.top, width: sourceRect.width },
+          to: { x: anchorRect.left + anchorRect.width / 2, y: anchorRect.top + anchorRect.height / 2 },
+        });
+      } else {
+        setBoxPulse(true);
+      }
     }
-  }, [autoCardId, autoCardBusy, markCardOpened, sfx]);
+  }, [autoCardId, autoCardBusy, markCardOpened, sfx, settings.reducedMotion]);
 
-  const handleAutoCardSkip = useCallback(async () => {
-    if (!autoCardId || autoCardBusy) return;
-    setAutoCardBusy('skip');
-    try {
-      await markCardSkipped(autoCardId);
-    } catch (error) {
-      console.error('[CELL-01] 记录科普卡片跳过状态失败', error);
-    } finally {
-      setAutoCardBusy(null);
-      setAutoCardId(null);
-      sfx('tap');
-    }
-  }, [autoCardId, autoCardBusy, markCardSkipped, sfx]);
+  const finishFlyer = useCallback((flyerId: number) => {
+    setFlyer((cur) => (cur && cur.id === flyerId ? null : cur));
+    setBoxPulse(true);
+  }, []);
 
   const handleAdvance = useCallback(async () => {
     if (advancing || autoCardId) return;
@@ -200,16 +245,16 @@ export default function StoryPage(): JSX.Element {
     <div className="relative flex h-[100dvh] flex-col overflow-hidden">
       <LabEnvironment alert={isAlert} />
 
-      {/* 顶部：章节名 + 进度 + 二级菜单入口 */}
+      {/* 顶部：章节名 + 进度 + 科普箱入口 + 二级菜单入口 */}
       <header className="relative z-30 shrink-0">
         <div
           className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-ink/90 via-ink/45 to-transparent"
           aria-hidden="true"
         />
-        <div className="relative mx-auto flex h-14 w-full max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="relative mx-auto flex h-14 w-full max-w-[1440px] items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isAlert ? 'animate-pulse bg-alertx' : 'bg-cyanx'}`} />
-            <span className="shrink-0 text-[13px] font-medium tracking-wide text-frost/90 sm:text-sm">
+            <span className="min-w-0 truncate text-[13px] font-medium tracking-wide text-frost/90 sm:text-sm">
               {chapterLabel}
             </span>
             <span className="hidden min-w-0 truncate font-hud text-[12px] tracking-[0.1em] text-frost/40 md:inline">
@@ -217,7 +262,7 @@ export default function StoryPage(): JSX.Element {
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div
               className="flex items-center gap-2"
               role="progressbar"
@@ -226,7 +271,7 @@ export default function StoryPage(): JSX.Element {
               aria-valuemax={TOTAL_QUESTIONS}
               aria-valuenow={answered}
             >
-              <div className="h-[3px] w-14 overflow-hidden rounded-full bg-frost/10 sm:w-24">
+              <div className="h-[3px] w-12 overflow-hidden rounded-full bg-frost/10 sm:w-24">
                 <div
                   className="h-full rounded-full bg-cyanx/75 transition-[width] duration-500"
                   style={{ width: `${(answered / TOTAL_QUESTIONS) * 100}%` }}
@@ -236,6 +281,31 @@ export default function StoryPage(): JSX.Element {
                 {answered}/{TOTAL_QUESTIONS}
               </span>
             </div>
+
+            {/* 常驻但不抢占主要视觉空间的科普箱入口：显示已解锁数量，点击随时查阅 */}
+            <button
+              type="button"
+              data-science-box-anchor="true"
+              data-science-box-count={unlockedIds.length}
+              aria-label={`打开科普箱（已解锁 ${unlockedIds.length}/${KNOWLEDGE_CARDS.length} 张）`}
+              title="科普箱 · 已解锁的科普卡片与科研档案"
+              onClick={() => {
+                sfx('open');
+                openScienceBox(null);
+              }}
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[12px] transition-all duration-300 sm:px-2.5 ${
+                boxPulse
+                  ? 'border-cyanx/80 bg-cyanx/20 text-cyanx shadow-[0_0_20px_rgba(0,217,255,0.45)]'
+                  : 'border-cyanx/25 bg-cyanx/[0.06] text-cyanx/85 hover:border-cyanx/55 hover:bg-cyanx/10'
+              }`}
+            >
+              <Icon name="book-open" className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden font-medium min-[440px]:inline">科普箱</span>
+              <span className="hud-number text-[10px] leading-none text-cyanx/80">
+                {unlockedIds.length}/{KNOWLEDGE_CARDS.length}
+              </span>
+            </button>
+
             <button
               type="button"
               aria-label="打开菜单"
@@ -286,14 +356,13 @@ export default function StoryPage(): JSX.Element {
           </section>
         </main>
       ) : (
-        /* 剧情阶段：场景背景 + 角色立绘 + 锚定在发言角色旁的对话气泡 */
+        /* 剧情阶段：场景背景 + 角色立绘 + 一次性呈现的整段对话 */
         <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col">
           <SceneDialogue
             node={node}
             ctx={ctx}
             typewriterEnabled={settings.typewriter}
             reducedMotion={settings.reducedMotion}
-            onOpenKnowledge={openKnowledge}
             onOpenAutoCard={handleOpenAutoCard}
             onAdvance={() => void handleAdvance()}
             onRevealDecision={() => {
@@ -312,27 +381,27 @@ export default function StoryPage(): JSX.Element {
         onClose={() => setMenuOpen(false)}
         settings={settings}
         onChange={handleSettingsChange}
-        onOpenKnowledge={() => openKnowledge(null)}
+        onOpenScienceBox={() => {
+          sfx('open');
+          openScienceBox(null);
+        }}
         onExit={() => setExitOpen(true)}
       />
-      <KnowledgeModal
-        open={knowledgeOpen}
-        onClose={() => setKnowledgeOpen(false)}
-        focusId={knowledgeFocus}
-        seenIds={Array.from(
-          new Set([
-            ...(session.cardsSeen ?? []),
-            ...(session.cardsOpened ?? []),
-            ...(session.cardsSkipped ?? []),
-          ]),
-        )}
+      <ScienceBoxModal
+        open={scienceBoxOpen}
+        onClose={() => {
+          sfx('close');
+          setScienceBoxOpen(false);
+        }}
+        focusId={scienceBoxFocus}
+        unlockedIds={unlockedIds}
+        direction={ctx.direction}
       />
       <KnowledgeAutoCard
         cardId={autoCardId}
+        direction={ctx.direction}
         onContinue={() => void handleAutoCardContinue()}
-        continuing={autoCardBusy === 'continue'}
-        onSkip={() => void handleAutoCardSkip()}
-        skipping={autoCardBusy === 'skip'}
+        continuing={autoCardBusy}
       />
       <ExitConfirm
         open={exitOpen}
@@ -343,6 +412,38 @@ export default function StoryPage(): JSX.Element {
           navigate('/');
         }}
       />
+
+      {/* 科普卡片收回科普箱动画：卡片缩小、移动到科普箱入口并淡出 */}
+      <AnimatePresence>
+        {flyer && (
+          <motion.div
+            key={flyer.id}
+            data-card-flyer={flyer.code}
+            aria-hidden="true"
+            className="pointer-events-none fixed z-[95] overflow-hidden rounded-lg border border-cyanx/50 bg-ink/95 px-2.5 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.55)] backdrop-blur-sm"
+            style={{ left: flyer.from.left, top: flyer.from.top, width: flyer.from.width, height: FLYER_HEIGHT }}
+            initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+            animate={{
+              x: flyer.to.x - (flyer.from.left + flyer.from.width / 2),
+              y: flyer.to.y - (flyer.from.top + FLYER_HEIGHT / 2),
+              scale: 0.08,
+              opacity: 0,
+            }}
+            transition={{ duration: 0.46, ease: [0.22, 0.8, 0.3, 1] }}
+            onAnimationComplete={() => finishFlyer(flyer.id)}
+          >
+            <div className="flex items-center gap-1.5">
+              <span className={`hud-number text-[10px] ${flyer.isResearch ? 'text-violetx' : 'text-cyanx'}`}>
+                {flyer.code}
+              </span>
+              <span className="truncate text-[11px] font-medium text-frost/90">{flyer.title}</span>
+            </div>
+            <div
+              className={`mt-1.5 h-[3px] w-full rounded-full ${flyer.isResearch ? 'bg-violetx/70' : 'bg-cyanx/70'}`}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {intro && (

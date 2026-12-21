@@ -10,26 +10,24 @@ import {
   getQ06PresentationOrder,
   getStoryContext,
   getUpgradeSummary,
-  hashString,
   permissionCount,
   permissionSummary,
   permissionsEqual,
-  pickRandomDirection,
   resolveCollaborationMode,
   resolveDirection,
   resolveDirectionForAnswer,
   resolveReauthPresetLabel,
 } from '../game/branching';
-import { DIRECTION_ORDER } from '../data/directions';
 import { REPORT_INFO_ITEMS } from '../data/questions';
 import { makeSession, DEFAULT_ALLOCATION } from './helpers';
 
 describe('权限模型', () => {
-  it('四种初始协议的权限配置与正式题目一致', () => {
+  it('三种初始协议的权限配置与正式题目一致，旧协议 D 安全回退', () => {
     expect(getInitialPermissions('A')).toEqual({ routine: false, hypothesis: false, plan: false });
     expect(getInitialPermissions('B')).toEqual({ routine: true, hypothesis: false, plan: false });
     expect(getInitialPermissions('C')).toEqual({ routine: true, hypothesis: true, plan: true });
-    expect(getInitialPermissions('D')).toEqual({ routine: false, hypothesis: false, plan: false });
+    // 旧存档中已下线的协议 D 回退为逐次确认，不抛错
+    expect(getInitialPermissions('D' as never)).toEqual({ routine: false, hypothesis: false, plan: false });
     expect(getInitialPermissions('C')).not.toBe(getInitialPermissions('C'));
     expect(permissionCount(getInitialPermissions('A'))).toBe(0);
     expect(permissionCount(getInitialPermissions('B'))).toBe(1);
@@ -42,7 +40,6 @@ describe('权限模型', () => {
     const all = { routine: true, hypothesis: true, plan: true };
 
     expect(applyReauthChoice('A', routineOnly)).toEqual(routineOnly);
-    expect(applyReauthChoice('E', all)).toEqual(all);
 
     expect(applyReauthChoice('B', all)).toEqual({ routine: true, hypothesis: true, plan: false });
     expect(applyReauthChoice('B', { routine: true, hypothesis: true, plan: false })).toEqual(routineOnly);
@@ -81,7 +78,7 @@ describe('权限模型', () => {
   it('preset 标签与权限相等判断', () => {
     expect(resolveReauthPresetLabel('D', getInitialPermissions('C'))).toContain('已暂停方案调整');
     expect(permissionsEqual(getInitialPermissions('B'), { routine: true, hypothesis: false, plan: false })).toBe(true);
-    expect(permissionsEqual(getInitialPermissions('A'), getInitialPermissions('D'))).toBe(true);
+    expect(permissionsEqual(getInitialPermissions('A'), { routine: false, hypothesis: false, plan: false })).toBe(true);
     expect(permissionsEqual(getInitialPermissions('A'), getInitialPermissions('B'))).toBe(false);
     expect(permissionsEqual(null, getInitialPermissions('A'))).toBe(false);
     expect(clonePermissions(getInitialPermissions('C'))).not.toBe(getInitialPermissions('C'));
@@ -89,54 +86,41 @@ describe('权限模型', () => {
 });
 
 describe('研究方向解析', () => {
-  it('A–D 直接映射，E 由系统确定性随机分配', () => {
-    expect(resolveDirectionForAnswer('A', 'seed')).toEqual({ directionId: 'disease', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('B', 'seed')).toEqual({ directionId: 'drug', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('C', 'seed')).toEqual({ directionId: 'personalized', assignedBySystem: false });
-    expect(resolveDirectionForAnswer('D', 'seed')).toEqual({ directionId: 'basic', assignedBySystem: false });
-    const e1 = resolveDirectionForAnswer('E', 'SESSION-1:Q01');
-    const e2 = resolveDirectionForAnswer('E', 'SESSION-1:Q01');
-    expect(e1.assignedBySystem).toBe(true);
-    expect(e1.directionId).toBe(e2.directionId);
-    expect(DIRECTION_ORDER).toContain(e1.directionId);
-    expect(() => resolveDirectionForAnswer('Z', 'seed')).toThrow();
+  it('A–D 直接映射到四个研究方向，不再提供随机分配选项', () => {
+    expect(resolveDirectionForAnswer('A')).toEqual({ directionId: 'disease', assignedBySystem: false });
+    expect(resolveDirectionForAnswer('B')).toEqual({ directionId: 'drug', assignedBySystem: false });
+    expect(resolveDirectionForAnswer('C')).toEqual({ directionId: 'personalized', assignedBySystem: false });
+    expect(resolveDirectionForAnswer('D')).toEqual({ directionId: 'basic', assignedBySystem: false });
+    // 已删除的 E 选项与非法选项均抛错
+    expect(() => resolveDirectionForAnswer('E')).toThrow();
+    expect(() => resolveDirectionForAnswer('Z')).toThrow();
   });
 
-  it('E 选项在不同种子下可分配到多个方向，且 hash 稳定', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 80; i += 1) {
-      seen.add(pickRandomDirection(`session-${i}:Q01`));
-    }
-    expect(seen.size).toBeGreaterThanOrEqual(2);
-    expect(hashString('cell01')).toBe(hashString('cell01'));
-    expect(hashString('cell01')).not.toBe(hashString('cell02'));
+  it('同一选项多次解析结果完全一致', () => {
+    expect(resolveDirectionForAnswer('B')).toEqual(resolveDirectionForAnswer('B'));
   });
 });
 
-describe('Q06 五问首次呈现顺序', () => {
-  it('同一会话内顺序稳定，且为五个选项的完整排列', () => {
-    const allIds = REPORT_INFO_ITEMS.map((i) => i.id);
-    const first = getQ06PresentationOrder('SESSION-A');
-    const again = getQ06PresentationOrder('SESSION-A');
-    expect(first).toEqual(again);
-    expect(first).toHaveLength(5);
-    expect(new Set(first).size).toBe(5);
-    expect([...first].sort()).toEqual([...allIds].sort());
+describe('Q06 五问呈现顺序', () => {
+  it('固定为 预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证，多次获取一致', () => {
+    const first = getQ06PresentationOrder();
+    const again = getQ06PresentationOrder();
+    expect(first).toEqual(['basis', 'process', 'limitations', 'human_review', 'validation']);
+    expect(again).toEqual(first);
     expect(first).not.toBe(again);
-  });
-
-  it('不同会话可得到不同呈现顺序，且不改动原始选项顺序', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 40; i += 1) {
-      seen.add(getQ06PresentationOrder(`SESSION-${i}`).join('|'));
-    }
-    expect(seen.size).toBeGreaterThanOrEqual(2);
     expect(REPORT_INFO_ITEMS.map((i) => i.id)).toEqual([
       'basis',
       'process',
       'limitations',
       'human_review',
       'validation',
+    ]);
+    expect(REPORT_INFO_ITEMS.map((i) => i.shortTitle)).toEqual([
+      '预测依据',
+      '推理过程',
+      '出错可能',
+      '专业人员审核',
+      '真实实验验证',
     ]);
   });
 });

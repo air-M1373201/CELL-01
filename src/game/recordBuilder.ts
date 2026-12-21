@@ -83,7 +83,7 @@ export function createAnswerForQuestion(params: {
   answeredAt: string;
   responseTimeMs: number;
 }): BuiltAnswer {
-  const { sessionId, questionId, payload, branchBefore, answeredAt } = params;
+  const { questionId, payload, branchBefore, answeredAt } = params;
   const responseTimeMs = Math.max(0, Math.round(params.responseTimeMs));
   const branchAfter = cloneBranch(branchBefore);
   let optionIds: string[] = [];
@@ -95,8 +95,8 @@ export function createAnswerForQuestion(params: {
   switch (questionId) {
     case 'Q01': {
       const id = payload.optionIds?.[0] ?? '';
-      if (!['A', 'B', 'C', 'D', 'E'].includes(id)) throw new Error('请选择一个研究方向。');
-      const resolved = resolveDirectionForAnswer(id, `${sessionId}:Q01`);
+      if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一个研究方向。');
+      const resolved = resolveDirectionForAnswer(id);
       optionIds = [id];
       branchAfter.directionId = resolved.directionId;
       branchAfter.directionAssignedBySystem = resolved.assignedBySystem;
@@ -131,7 +131,7 @@ export function createAnswerForQuestion(params: {
     }
     case 'Q04': {
       const id = (payload.optionIds?.[0] ?? '') as ProtocolOptionId;
-      if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一种权限协议。');
+      if (!['A', 'B', 'C'].includes(id)) throw new Error('请选择一种权限协议。');
       const perms = getInitialPermissions(id);
       optionIds = [id];
       branchAfter.initialProtocol = id;
@@ -165,7 +165,7 @@ export function createAnswerForQuestion(params: {
       skipped = false;
       answerData = {
         selected,
-        presentationOrder: getQ06PresentationOrder(sessionId),
+        presentationOrder: getQ06PresentationOrder(),
         submitted: true,
         submittedAt: answeredAt,
       };
@@ -186,7 +186,7 @@ export function createAnswerForQuestion(params: {
     }
     case 'Q15': {
       const id = (payload.optionIds?.[0] ?? '') as ReauthOptionId;
-      if (!['A', 'B', 'C', 'D', 'E'].includes(id)) throw new Error('请选择一种权限调整方案。');
+      if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一种权限调整方案。');
       const originalProtocol = (branchBefore.initialProtocol ?? 'A') as ProtocolOptionId;
       const originalPermissions = clonePermissions(
         branchBefore.initialPermissions ?? getInitialPermissions(originalProtocol),
@@ -205,7 +205,6 @@ export function createAnswerForQuestion(params: {
         presetSummary: resolveReauthPresetLabel(id, originalPermissions),
         finalPermissions,
         permissionsModifiedByUser: !permissionsEqual(presetPermissions, finalPermissions),
-        pendingAdvice: id === 'E',
       };
       break;
     }

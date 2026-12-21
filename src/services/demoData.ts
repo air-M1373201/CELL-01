@@ -25,13 +25,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'collaborator',
     count: 4,
-    direction: { A: 3, B: 2, C: 1.4, D: 1.6, E: 0.7 },
+    direction: { A: 3, B: 2, C: 1.4, D: 1.6  },
     upgrade: { efficiency: 2.2, reliability: 1.6, discovery: 2.8, transparency: 1.8, usability: 1.0 },
-    protocol: { A: 1, B: 2.6, C: 5, D: 0.6 },
+    protocol: { A: 1, B: 2.6, C: 5  },
     q05: { A: 0.4, B: 3, C: 4, D: 0.8 },
     q07: { A: 0.4, B: 2, C: 4.6, D: 1.2 },
-    q15: { A: 4.5, B: 0.8, C: 3, D: 0.6, E: 0.8 },
-    q16: { A: 1.2, B: 2.6, C: 0.8, D: 0.8, E: 2.6, F: 0.5, G: 2.8, H: 0.3 },
+    q15: { A: 4.5, B: 0.8, C: 3, D: 0.6  },
+    q16: { A: 1.2, B: 2.6, C: 0.8, D: 0.8, E: 2.6, F: 0.5, G: 2.8  },
     q06First: ['basis', 'process', 'limitations'],
     trustPatterns: [
       ['T4', 'T5', 'T3', 'T4'],
@@ -48,13 +48,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'cautious',
     count: 4,
-    direction: { A: 2, B: 2.4, C: 2, D: 2.2, E: 0.8 },
+    direction: { A: 2, B: 2.4, C: 2, D: 2.2  },
     upgrade: { efficiency: 1.2, reliability: 3.2, discovery: 1.4, transparency: 2.6, usability: 1.0 },
-    protocol: { A: 2.8, B: 4.6, C: 0.8, D: 1.4 },
+    protocol: { A: 2.8, B: 4.6, C: 0.8  },
     q05: { A: 1.2, B: 4.4, C: 1.2, D: 3 },
     q07: { A: 1.8, B: 4.6, C: 1.2, D: 2.6 },
-    q15: { A: 3.6, B: 3.4, C: 0.4, D: 1.6, E: 1.6 },
-    q16: { A: 3.4, B: 2.2, C: 2.2, D: 1.8, E: 1.0, F: 1.4, G: 0.6, H: 0.3 },
+    q15: { A: 3.6, B: 3.4, C: 0.4, D: 1.6  },
+    q16: { A: 3.4, B: 2.2, C: 2.2, D: 1.8, E: 1.0, F: 1.4, G: 0.6  },
     q06First: ['limitations', 'validation', 'human_review'],
     trustPatterns: [
       ['T3', 'T3', 'T2', 'T3'],
@@ -71,13 +71,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'supervisor',
     count: 4,
-    direction: { A: 2.4, B: 2.2, C: 1.6, D: 1.8, E: 0.9 },
+    direction: { A: 2.4, B: 2.2, C: 1.6, D: 1.8  },
     upgrade: { efficiency: 0.8, reliability: 3, discovery: 1.2, transparency: 2.8, usability: 1.2 },
-    protocol: { A: 5.6, B: 2.4, C: 0.4, D: 1.2 },
+    protocol: { A: 5.6, B: 2.4, C: 0.4  },
     q05: { A: 2.4, B: 2.2, C: 0.8, D: 3.8 },
     q07: { A: 3.2, B: 2.4, C: 0.6, D: 3.4 },
-    q15: { A: 1.6, B: 4.6, C: 0.2, D: 3, E: 1.2 },
-    q16: { A: 2.2, B: 1.4, C: 3.6, D: 2.2, E: 1.0, F: 2.4, G: 0.6, H: 0.3 },
+    q15: { A: 1.6, B: 4.6, C: 0.2, D: 3  },
+    q16: { A: 2.2, B: 1.4, C: 3.6, D: 2.2, E: 1.0, F: 2.4, G: 0.6  },
     q06First: ['human_review', 'validation', 'limitations'],
     trustPatterns: [
       ['T3', 'T3', 'T1', 'T2'],
@@ -94,13 +94,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'explorer',
     count: 4,
-    direction: { A: 2.4, B: 2, C: 2.2, D: 1.8, E: 0.9 },
+    direction: { A: 2.4, B: 2, C: 2.2, D: 1.8  },
     upgrade: { efficiency: 1.8, reliability: 1.2, discovery: 3.2, transparency: 2, usability: 1.4 },
-    protocol: { A: 0.8, B: 1.8, C: 5.8, D: 0.5 },
+    protocol: { A: 0.8, B: 1.8, C: 5.8  },
     q05: { A: 0.4, B: 2.2, C: 5.2, D: 0.6 },
     q07: { A: 0.4, B: 1.2, C: 6, D: 0.9 },
-    q15: { A: 3, B: 0.4, C: 4.8, D: 0.3, E: 0.8 },
-    q16: { A: 1.0, B: 2.4, C: 0.6, D: 0.8, E: 3, F: 0.5, G: 3, H: 0.3 },
+    q15: { A: 3, B: 0.4, C: 4.8, D: 0.3  },
+    q16: { A: 1.0, B: 2.4, C: 0.6, D: 0.8, E: 3, F: 0.5, G: 3  },
     q06First: ['basis', 'process', 'validation'],
     trustPatterns: [
       ['T4', 'T5', 'T4', 'T4'],
@@ -117,13 +117,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'balanced',
     count: 3,
-    direction: { A: 2, B: 2, C: 1.8, D: 2, E: 1.4 },
+    direction: { A: 2, B: 2, C: 1.8, D: 2  },
     upgrade: { efficiency: 1.8, reliability: 2, discovery: 1.6, transparency: 2, usability: 1.8 },
-    protocol: { A: 2, B: 3, C: 1.4, D: 2.4 },
+    protocol: { A: 2, B: 3, C: 1.4  },
     q05: { A: 1.2, B: 2.8, C: 2, D: 2.8 },
     q07: { A: 1.4, B: 2.4, C: 2, D: 2.4 },
-    q15: { A: 2.6, B: 1.6, C: 1.4, D: 1.2, E: 2.8 },
-    q16: { A: 2.4, B: 2.2, C: 1.8, D: 2, E: 1.6, F: 1.2, G: 1.2, H: 0.6 },
+    q15: { A: 2.6, B: 1.6, C: 1.4, D: 1.2  },
+    q16: { A: 2.4, B: 2.2, C: 1.8, D: 2, E: 1.6, F: 1.2, G: 1.2  },
     q06First: ['limitations', 'basis', 'human_review', 'validation'],
     trustPatterns: [
       ['T6', 'T4', 'T3', 'T3'],
@@ -137,13 +137,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'pragmatic',
     count: 3,
-    direction: { A: 2.2, B: 2.6, C: 2.2, D: 1.4, E: 1 },
+    direction: { A: 2.2, B: 2.6, C: 2.2, D: 1.4  },
     upgrade: { efficiency: 3, reliability: 2, discovery: 1.2, transparency: 1.2, usability: 2.2 },
-    protocol: { A: 1.4, B: 4.4, C: 2.2, D: 0.8 },
+    protocol: { A: 1.4, B: 4.4, C: 2.2  },
     q05: { A: 1.8, B: 3.4, C: 2.2, D: 1.6 },
     q07: { A: 1.2, B: 2.8, C: 2.2, D: 2 },
-    q15: { A: 4, B: 1.8, C: 2, D: 1.4, E: 1.2 },
-    q16: { A: 2.2, B: 2.4, C: 1.6, D: 2, E: 2, F: 1, G: 1.4, H: 0.4 },
+    q15: { A: 4, B: 1.8, C: 2, D: 1.4  },
+    q16: { A: 2.2, B: 2.4, C: 1.6, D: 2, E: 2, F: 1, G: 1.4  },
     q06First: ['process', 'basis', 'limitations'],
     trustPatterns: [
       ['T3', 'T4', 'T3', 'T4'],
@@ -157,13 +157,13 @@ const PERSONAS: Persona[] = [
   {
     key: 'curious',
     count: 2,
-    direction: { A: 2.4, B: 1.8, C: 1.8, D: 2.6, E: 1 },
+    direction: { A: 2.4, B: 1.8, C: 1.8, D: 2.6  },
     upgrade: { efficiency: 1.4, reliability: 1.6, discovery: 2.2, transparency: 2.6, usability: 1.6 },
-    protocol: { A: 1.2, B: 3, C: 2.4, D: 1.6 },
+    protocol: { A: 1.2, B: 3, C: 2.4  },
     q05: { A: 1, B: 3.6, C: 2.6, D: 1.6 },
     q07: { A: 1, B: 2.6, C: 2.6, D: 1.8 },
-    q15: { A: 2.6, B: 1.4, C: 2.2, D: 0.8, E: 2.2 },
-    q16: { A: 2, B: 2.8, C: 1.2, D: 1.8, E: 2.4, F: 1, G: 1.6, H: 0.8 },
+    q15: { A: 2.6, B: 1.4, C: 2.2, D: 0.8  },
+    q16: { A: 2, B: 2.8, C: 1.2, D: 1.8, E: 2.4, F: 1, G: 1.6  },
     q06First: ['limitations', 'process', 'basis', 'validation'],
     trustPatterns: [
       ['T6', 'T4', 'T3', 'T4'],
@@ -394,7 +394,7 @@ function buildDemoSession(
     } else {
       const nextIndex = questions.length;
       const nextQuestion = MAIN_QUESTIONS[nextIndex];
-      currentNodeId = nextQuestion ? (getQuestionNode(nextQuestion.id)?.id ?? 'ch1_q01') : 'ch6_fb16';
+      currentNodeId = nextQuestion ? (getQuestionNode(nextQuestion.id)?.id ?? 'ch1_q01') : 'ch6_fb17';
     }
     void lastQuestionId;
   }

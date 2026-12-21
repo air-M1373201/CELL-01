@@ -24,12 +24,14 @@ const MAX_RESPONSE_TIME_MS = 30 * 60 * 1000;
 
 // 旧存档节点迁移：已移除的交互节点/过渡节点映射到新流程中的对应节点
 const LEGACY_NODE_REMAP: Record<string, string> = {
+  ch4_q09: 'ch4_fb08',
   ch4_fb09: 'ch4_q10',
   ch4_fb10: 'ch4_q11',
   ch2_q03: 'ch2_link',
   ch2_fb03: 'ch2_link',
   ch5_q13: 'ch5_q14',
   ch5_fb13: 'ch5_q14',
+  ch6_fb16: 'ch6_fb17',
   ch6_q17: 'ch6_fb17',
 };
 
@@ -102,10 +104,8 @@ export interface GameStore {
   markCardSeen: (cardId: KnowledgeId) => Promise<void>;
   /** 自动弹卡实际展示时记录（cardsShown） */
   markCardShown: (cardId: KnowledgeId) => Promise<void>;
-  /** 卡片被完整阅读并关闭（“继续研究”/“关闭并返回报告”）时记录（cardsOpened + cardsSeen） */
+  /** 卡片被完整阅读并关闭（“收起并继续研究”/“关闭并返回报告”）时记录（cardsOpened + cardsSeen），即科普箱解锁 */
   markCardOpened: (cardId: KnowledgeId) => Promise<void>;
-  /** 卡片被跳过时记录（cardsSkipped + cardsSeen） */
-  markCardSkipped: (cardId: KnowledgeId) => Promise<void>;
   /** 在协作档案页为已完成会话写入/修改选填留言（Q17），按同一 response id 覆盖保存 */
   saveArchiveLetter: (sessionId: string, payload: AnswerPayload) => Promise<GameSession | null>;
   setPreview: (patch: Partial<ScenePreview>) => void;
@@ -115,6 +115,10 @@ export interface GameStore {
     sessionId: string,
     payload: { willing: FollowUpRecord['willing']; feedback: string },
   ) => Promise<GameSession | null>;
+  /** 单独提交后续访谈参与意愿（不收集联系方式） */
+  submitInterviewWilling: (sessionId: string, willing: FollowUpRecord['willing']) => Promise<GameSession | null>;
+  /** 单独提交网站使用体验反馈 */
+  submitSiteFeedback: (sessionId: string, feedback: string) => Promise<GameSession | null>;
   loadSession: (sessionId: string) => Promise<GameSession | null>;
   refreshLastCompleted: () => Promise<void>;
 }
@@ -382,23 +386,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await saveSessionSafe(updated);
   },
 
-  markCardSkipped: async (cardId) => {
-    const session = get().session;
-    if (!session || session.status !== 'in_progress' || session.isDemo) return;
-    const skipped = session.cardsSkipped ?? [];
-    const seen = session.cardsSeen ?? [];
-    if (skipped.includes(cardId) && seen.includes(cardId)) return;
-    const iso = new Date().toISOString();
-    const updated: GameSession = {
-      ...session,
-      cardsSkipped: skipped.includes(cardId) ? skipped : [...skipped, cardId],
-      cardsSeen: seen.includes(cardId) ? seen : [...seen, cardId],
-      updatedAt: iso,
-    };
-    set({ session: updated });
-    await saveSessionSafe(updated);
-  },
-
   saveArchiveLetter: async (sessionId, payload) => {
     const current = get().session?.id === sessionId ? get().session : null;
     const target = current ?? (await surveyService.getSession(sessionId));
@@ -458,6 +445,60 @@ export const useGameStore = create<GameStore>((set, get) => ({
         willing: payload.willing,
         feedback: payload.feedback.trim().slice(0, 1000),
         submittedAt: now,
+        willingAt: payload.willing ? now : target.followUp?.willingAt,
+        feedbackAt: payload.feedback.trim() ? now : target.followUp?.feedbackAt,
+      },
+      updatedAt: now,
+    };
+    if (get().session?.id === sessionId) set({ session: updated });
+    const last = get().lastCompletedSession;
+    if (last?.id === sessionId) set({ lastCompletedSession: updated });
+    if (updated.isDemo) return updated;
+    await saveSessionSafe(updated);
+    return updated;
+  },
+
+  submitInterviewWilling: async (sessionId, willing) => {
+    const current = get().session?.id === sessionId ? get().session : null;
+    const target = current ?? (await surveyService.getSession(sessionId));
+    if (!target) return null;
+    const now = new Date().toISOString();
+    const prev = target.followUp;
+    const updated: GameSession = {
+      ...target,
+      followUp: {
+        willing,
+        feedback: prev?.feedback ?? '',
+        submittedAt: now,
+        willingAt: now,
+        feedbackAt: prev?.feedbackAt,
+      },
+      updatedAt: now,
+    };
+    if (get().session?.id === sessionId) set({ session: updated });
+    const last = get().lastCompletedSession;
+    if (last?.id === sessionId) set({ lastCompletedSession: updated });
+    if (updated.isDemo) return updated;
+    await saveSessionSafe(updated);
+    return updated;
+  },
+
+  submitSiteFeedback: async (sessionId, feedback) => {
+    const current = get().session?.id === sessionId ? get().session : null;
+    const target = current ?? (await surveyService.getSession(sessionId));
+    if (!target) return null;
+    const trimmed = feedback.trim().slice(0, 1000);
+    if (!trimmed) return target;
+    const now = new Date().toISOString();
+    const prev = target.followUp;
+    const updated: GameSession = {
+      ...target,
+      followUp: {
+        willing: prev?.willing ?? '',
+        feedback: trimmed,
+        submittedAt: now,
+        willingAt: prev?.willingAt,
+        feedbackAt: now,
       },
       updatedAt: now,
     };

@@ -20,7 +20,6 @@ import {
   applyReauthChoice,
   clonePermissions,
   getInitialPermissions,
-  getQ06PresentationOrder,
   permissionSummary,
   permissionsEqual,
 } from '../../game/branching';
@@ -95,30 +94,22 @@ const Q06_TARGET_COUNT = 2;
 
 export function ReportPriorityPicker(): JSX.Element {
   const question = QUESTION_MAP.Q06;
-  const sessionId = useGameStore((s) => s.session?.id ?? '');
   const answers = useGameStore((s) => s.session?.answers);
   const answerQuestion = useGameStore((s) => s.answerQuestion);
   const completeAnsweredNode = useGameStore((s) => s.completeAnsweredNode);
   const setPreview = useGameStore((s) => s.setPreview);
   const markCardShown = useGameStore((s) => s.markCardShown);
   const markCardOpened = useGameStore((s) => s.markCardOpened);
-  const markCardSkipped = useGameStore((s) => s.markCardSkipped);
   const sfx = useSfx();
   const [selected, setSelected] = useState<string[]>([]);
   const [reportCardId, setReportCardId] = useState<KnowledgeId | null>(null);
-  const [reportCardBusy, setReportCardBusy] = useState<'continue' | 'skip' | null>(null);
+  const [reportCardBusy, setReportCardBusy] = useState(false);
   const { guard, submitting, error } = useSubmitGuard();
 
   const k05Card = useMemo(() => getReportEntryCard('Q06', 'process'), []);
 
-  const presentationOrder = useMemo(() => getQ06PresentationOrder(sessionId), [sessionId]);
-  const orderedItems = useMemo(
-    () =>
-      presentationOrder
-        .map((id) => REPORT_INFO_ITEMS.find((item) => item.id === id))
-        .filter((item): item is (typeof REPORT_INFO_ITEMS)[number] => Boolean(item)),
-    [presentationOrder],
-  );
+  // 五个信息条目按固定顺序呈现：预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证
+  const orderedItems = REPORT_INFO_ITEMS;
 
   const saved = answers?.Q06;
   const savedSelected = useMemo(() => {
@@ -169,27 +160,13 @@ export function ReportPriorityPicker(): JSX.Element {
 
   const handleReportCardContinue = async () => {
     if (!reportCardId || reportCardBusy) return;
-    setReportCardBusy('continue');
+    setReportCardBusy(true);
     try {
       await markCardOpened(reportCardId);
     } catch (err) {
       console.error('[CELL-01] 记录科普卡片阅读状态失败', err);
     } finally {
-      setReportCardBusy(null);
-      setReportCardId(null);
-      sfx('tap');
-    }
-  };
-
-  const handleReportCardSkip = async () => {
-    if (!reportCardId || reportCardBusy) return;
-    setReportCardBusy('skip');
-    try {
-      await markCardSkipped(reportCardId);
-    } catch (err) {
-      console.error('[CELL-01] 记录科普卡片跳过状态失败', err);
-    } finally {
-      setReportCardBusy(null);
+      setReportCardBusy(false);
       setReportCardId(null);
       sfx('tap');
     }
@@ -273,9 +250,7 @@ export function ReportPriorityPicker(): JSX.Element {
           cardId={reportCardId}
           mode="report"
           onContinue={() => void handleReportCardContinue()}
-          continuing={reportCardBusy === 'continue'}
-          onSkip={() => void handleReportCardSkip()}
-          skipping={reportCardBusy === 'skip'}
+          continuing={reportCardBusy}
         />
       </>
     );
@@ -558,7 +533,9 @@ export function ReauthorizeConsole(): JSX.Element {
       await answerQuestion('Q15', { optionIds: [choice], answerData: { finalPermissions: perms } });
     });
 
-  const protocolMeta = PROTOCOL_OPTIONS[initialProtocol];
+  // 兼容旧存档中已下线的协议选项
+  const protocolLabel =
+    (PROTOCOL_OPTIONS as Record<string, { label: string } | undefined>)[initialProtocol]?.label ?? '未签署';
   const chosenOption = question.options.find((o) => o.id === choice);
 
   return (
@@ -593,7 +570,7 @@ export function ReauthorizeConsole(): JSX.Element {
       <div className="border border-frost/10 bg-ink/25 px-3 py-2.5 sm:px-3.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="text-[11.5px] font-medium tracking-[0.1em] text-frost/55">原协议 · 第二章签署</span>
-          <span className="text-[11.5px] text-frost/45">{protocolMeta.label}</span>
+          <span className="text-[11.5px] text-frost/45">{protocolLabel}</span>
         </div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           {PERMISSION_DEFS.map((def) => (
@@ -619,17 +596,9 @@ export function ReauthorizeConsole(): JSX.Element {
             description={opt.description}
             selected={choice === opt.id}
             onClick={() => pickChoice(opt.id as ReauthOptionId)}
-            className={opt.id === 'E' ? 'sm:col-span-2' : undefined}
           />
         ))}
       </div>
-
-      {choice === 'E' && (
-        <p className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-frost/65">
-          <Icon name="message-circle-question" className="mt-[2px] h-3.5 w-3.5 shrink-0 text-cyanx/75" />
-          <span>已记录：暂时无法决定，希望获得专业人员的建议。在获得建议前，将暂时沿用原协议；如需要，你也可以在下方先调整具体权限。</span>
-        </p>
-      )}
 
       {/* 具体权限微调 */}
       <div className="mt-4 border-t border-frost/10 pt-3.5">
@@ -743,7 +712,7 @@ export function SafeguardPlanner(): JSX.Element {
             hint={
               selected.length < SAFEGUARD_TARGET_COUNT
                 ? `还需要选择 ${SAFEGUARD_TARGET_COUNT - selected.length} 项；点击已选项可以取消并重新选择。`
-                : `已选：${titles.join('、')}（按点击顺序排列）。八项机制没有对错或优劣之分。`
+                : `已选：${titles.join('、')}（按点击顺序排列）。七项机制没有对错或优劣之分。`
             }
           />
         </>

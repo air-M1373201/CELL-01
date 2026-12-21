@@ -8,7 +8,7 @@ import {
   REAUTH_OPTIONS,
   UPGRADE_AREAS,
 } from '../data/questions';
-import { DIRECTION_OPTION_MAP, DIRECTION_ORDER, DIRECTIONS } from '../data/directions';
+import { DIRECTION_OPTION_MAP, DIRECTIONS } from '../data/directions';
 import type {
   BranchState,
   CollaborationModeId,
@@ -37,7 +37,8 @@ export function clonePermissions(p: PermissionSet): PermissionSet {
 }
 
 export function getInitialPermissions(protocol: ProtocolOptionId): PermissionSet {
-  return clonePermissions(PROTOCOL_OPTIONS[protocol].permissions);
+  const meta = (PROTOCOL_OPTIONS as Record<string, { permissions: PermissionSet } | undefined>)[protocol];
+  return clonePermissions(meta ? meta.permissions : EMPTY_PERMISSIONS);
 }
 
 export function permissionCount(p: PermissionSet): number {
@@ -70,7 +71,6 @@ export function applyReauthChoice(choice: ReauthOptionId, original: PermissionSe
   const next = clonePermissions(original);
   switch (choice) {
     case 'A':
-    case 'E':
       return next;
     case 'B': {
       const key = PERMISSION_OFF_ORDER.find((k) => next[k]);
@@ -95,45 +95,14 @@ export function resolveReauthPresetLabel(choice: ReauthOptionId, original: Permi
   return permissionSummary(preset);
 }
 
-export function hashString(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
+/** Q06 五个问题按固定顺序呈现：预测依据 → 推理过程 → 出错可能 → 专业人员审核 → 真实实验验证 */
+export const Q06_FIXED_ORDER: string[] = REPORT_INFO_ITEMS.map((item) => item.id);
+
+export function getQ06PresentationOrder(): string[] {
+  return [...Q06_FIXED_ORDER];
 }
 
-export function pickRandomDirection(seed: string): DirectionId {
-  const index = hashString(seed) % DIRECTION_ORDER.length;
-  return DIRECTION_ORDER[index];
-}
-
-/**
- * Q06 五个问题的首次呈现顺序：以匿名会话 ID 为种子做确定性洗牌，
- * 同一会话在刷新或恢复后顺序保持不变，不同会话之间顺序可不同。
- */
-export function getQ06PresentationOrder(sessionId: string): string[] {
-  const ids = REPORT_INFO_ITEMS.map((item) => item.id);
-  let state = hashString(`${sessionId}:Q06:presentation`) || 1;
-  const rand = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  for (let i = ids.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rand() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-  }
-  return ids;
-}
-
-export function resolveDirectionForAnswer(optionId: string, seed: string): { directionId: DirectionId; assignedBySystem: boolean } {
-  if (optionId === 'E') {
-    return { directionId: pickRandomDirection(seed), assignedBySystem: true };
-  }
+export function resolveDirectionForAnswer(optionId: string): { directionId: DirectionId; assignedBySystem: boolean } {
   const mapped = DIRECTION_OPTION_MAP[optionId];
   if (!mapped) throw new Error(`未知研究方向选项：${optionId}`);
   return { directionId: mapped, assignedBySystem: false };
@@ -210,12 +179,14 @@ export function getVoicePrefix(mode: CollaborationModeId | null | undefined): st
 
 export function getProtocolExecutionLine(protocol: ProtocolOptionId | null | undefined): string {
   if (!protocol) return '';
-  return PROTOCOL_OPTIONS[protocol].executionLine;
+  const meta = (PROTOCOL_OPTIONS as Record<string, { executionLine: string } | undefined>)[protocol];
+  return meta?.executionLine ?? '';
 }
 
 export function getProtocolLabel(protocol: ProtocolOptionId | null | undefined): string {
   if (!protocol) return '未签署';
-  return PROTOCOL_OPTIONS[protocol].label;
+  const meta = (PROTOCOL_OPTIONS as Record<string, { label: string } | undefined>)[protocol];
+  return meta?.label ?? '未签署';
 }
 
 export function getUpgradeSummary(allocation: Record<string, number> | undefined) {
@@ -271,12 +242,7 @@ export function getPublishFeedback(optionId: string): { statusLabel: string; lin
   }
 }
 
-export function getReauthFeedback(
-  choice: ReauthOptionId,
-  original: PermissionSet,
-  final: PermissionSet,
-  pendingAdvice: boolean,
-): string {
+export function getReauthFeedback(choice: ReauthOptionId, original: PermissionSet, final: PermissionSet): string {
   const finalSummary = permissionSummary(final);
   switch (choice) {
     case 'A':
@@ -295,10 +261,6 @@ export function getReauthFeedback(
     }
     case 'D':
       return `协议已重新签署：已暂停 AI 自主调整虚拟研究方案的权限。当前权限：${finalSummary}。`;
-    case 'E':
-      return `已记录：暂时无法决定，希望获得专业人员的建议。${
-        pendingAdvice ? '在获得建议前，暂时沿用原协议。' : ''
-      }当前权限：${finalSummary}。`;
     default:
       return '协议已更新。';
   }

@@ -67,7 +67,7 @@ export const REPORT_INFO_ITEMS: {
   {
     id: 'process',
     code: 'Q2',
-    shortTitle: '分析过程',
+    shortTitle: '推理过程',
     question: '你是怎么一步步得出这个结论的？',
     answer: '模型可以提供部分分析依据，但目前还无法完整解释其内部所有计算过程。',
     icon: 'workflow',
@@ -83,7 +83,7 @@ export const REPORT_INFO_ITEMS: {
   {
     id: 'human_review',
     code: 'Q4',
-    shortTitle: '人工审核情况',
+    shortTitle: '专业人员审核',
     question: '有没有专业科研人员检查过你的结果？',
     answer: '目前这份报告尚未完成专业人员的独立审核。',
     icon: 'user-check',
@@ -91,7 +91,7 @@ export const REPORT_INFO_ITEMS: {
   {
     id: 'validation',
     code: 'Q5',
-    shortTitle: '独立验证状态',
+    shortTitle: '真实实验验证',
     question: '这个结果在真实实验中得到证实了吗？',
     answer: '目前该结果仍属于计算预测，尚未获得独立实验的证实。',
     icon: 'flask-conical',
@@ -156,15 +156,6 @@ export const PROTOCOL_OPTIONS: Record<
     permissions: { routine: true, hypothesis: true, plan: true },
     executionLine: '在预先批准的范围内，我会自主调整虚拟研究方案，并保留完整记录。',
   },
-  D: {
-    id: 'D',
-    label: '暂不确定，暂时采用逐次确认模式',
-    shortLabel: '暂不确定 · 沿用逐次确认',
-    description: '暂不确定，暂时采用逐次确认模式。',
-    level: 1,
-    permissions: { routine: false, hypothesis: false, plan: false },
-    executionLine: '在你进一步确定之前，我会暂时按逐次确认模式执行。',
-  },
 };
 
 export const REAUTH_OPTIONS: { id: ReauthOptionId; label: string; shortLabel: string; description: string; icon: string }[] = [
@@ -172,7 +163,6 @@ export const REAUTH_OPTIONS: { id: ReauthOptionId; label: string; shortLabel: st
   { id: 'B', label: '收紧自主权限。', shortLabel: '收紧自主权限', description: '在原有基础上减少 AI 可自主完成的操作。', icon: 'shield' },
   { id: 'C', label: '扩大自主权限。', shortLabel: '扩大自主权限', description: '在原有基础上增加 AI 可自主完成的操作。', icon: 'unlock' },
   { id: 'D', label: '暂停AI自主调整虚拟研究方案的权限。', shortLabel: '暂停方案调整权限', description: 'AI 不再自主调整虚拟研究方案。', icon: 'pause-circle' },
-  { id: 'E', label: '暂时无法决定，希望获得专业人员的建议。', shortLabel: '等待专业建议', description: '暂时沿用原协议，等待专业人员的建议。', icon: 'message-circle-question' },
 ];
 
 export const SAFEGUARD_ITEMS: { id: string; label: string; icon: string }[] = [
@@ -183,7 +173,6 @@ export const SAFEGUARD_ITEMS: { id: string; label: string; icon: string }[] = [
   { id: 'E', label: '数据安全与个人隐私保护机制。', icon: 'shield-check' },
   { id: 'F', label: '明确的责任划分机制。', icon: 'scale' },
   { id: 'G', label: '技术公平性与公众可及性保障。', icon: 'globe-2' },
-  { id: 'H', label: '其他或暂不确定。', icon: 'circle-help' },
 ];
 
 export const SAFEGUARD_TARGET_COUNT = 3;
@@ -209,7 +198,6 @@ export const QUESTIONS: QuestionDef[] = [
       option('B', '药物研发：辅助研究人员评估潜在药物的作用。', { title: '药物研发', description: '辅助研究人员评估潜在药物的作用。', icon: 'pill' }),
       option('C', '个体化医学研究：探索不同个体之间的生物学差异。', { title: '个体化医学研究', description: '探索不同个体之间的生物学差异。', icon: 'fingerprint' }),
       option('D', '基础生命科学研究：探索尚未被充分理解的细胞生命活动。', { title: '基础生命科学研究', description: '探索尚未被充分理解的细胞生命活动。', icon: 'microscope' }),
-      option('E', '暂无明确偏好，由系统随机分配。', { title: '暂无明确偏好', description: '由系统随机分配。', icon: 'shuffle' }),
     ],
     researchPurpose: '了解公众对于虚拟细胞不同应用场景的关注程度。',
   },
@@ -239,7 +227,6 @@ export const QUESTIONS: QuestionDef[] = [
       option('A', '逐次确认：每次调整虚拟研究方案前均需获得人工确认。', { title: '逐次确认', description: '每次调整虚拟研究方案前均需获得人工确认。', icon: 'lock' }),
       option('B', '分级授权：常规操作可自主完成，重要调整需人工确认。', { title: '分级授权', description: '常规操作可自主完成，重要调整需人工确认。', icon: 'shield' }),
       option('C', '范围授权：在预先批准的范围内，AI可自主调整虚拟研究方案，并保留完整记录。', { title: '范围授权', description: '在预先批准的范围内，AI可自主调整虚拟研究方案，并保留完整记录。', icon: 'unlock' }),
-      option('D', '暂不确定，暂时采用逐次确认模式。', { title: '暂不确定', description: '暂时采用逐次确认模式。', icon: 'circle-help' }),
     ],
     researchPurpose: '了解公众对于AI自主权限的初始接受程度。',
   },
