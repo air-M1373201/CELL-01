@@ -262,9 +262,7 @@ export function UpgradeScene({ ctx, preview, isFeedback }: SceneProps): JSX.Elem
 export function LinkScene({ ctx, preview, isFeedback }: SceneProps): JSX.Element {
   const uid = useId().replace(/:/g, '');
   const reduced = useReduced();
-  const mode: CollaborationModeId | null = isFeedback
-    ? (ctx.collaborationMode ?? ctx.branch.collaborationMode ?? null)
-    : (preview.collaborationMode ?? null);
+  const mode: CollaborationModeId | null = isFeedback ? ctx.collaborationMode : (preview.collaborationMode ?? null);
 
   const topPath = 'M 112 92 C 170 48, 270 48, 328 92';
   const bottomPath = 'M 328 128 C 270 172, 170 172, 112 128';

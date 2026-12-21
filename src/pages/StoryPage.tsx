@@ -4,7 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { getStoryContext } from '../game/branching';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
-import { QUESTIONS } from '../data/questions';
+import { MAIN_QUESTIONS } from '../data/questions';
 import { COMPLETE_NODE_ID, getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { SceneStage } from '../components/scene/SceneStage';
@@ -35,14 +35,16 @@ export default function StoryPage(): JSX.Element {
   const preview = useGameStore((s) => s.preview);
   const settings = useGameStore((s) => s.settings);
   const advance = useGameStore((s) => s.advance);
-  const markCardSeen = useGameStore((s) => s.markCardSeen);
+  const markCardShown = useGameStore((s) => s.markCardShown);
+  const markCardOpened = useGameStore((s) => s.markCardOpened);
+  const markCardSkipped = useGameStore((s) => s.markCardSkipped);
   const updateSettings = useGameStore((s) => s.updateSettings);
   const sfx = useSfx();
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledgeFocus, setKnowledgeFocus] = useState<KnowledgeId | null>(null);
   const [autoCardId, setAutoCardId] = useState<KnowledgeId | null>(null);
-  const [autoCardBusy, setAutoCardBusy] = useState(false);
+  const [autoCardBusy, setAutoCardBusy] = useState<'continue' | 'skip' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [intro, setIntro] = useState<ChapterDef | null>(null);
@@ -98,23 +100,40 @@ export default function StoryPage(): JSX.Element {
     (id: KnowledgeId) => {
       sfx('open');
       setAutoCardId(id);
+      void markCardShown(id).catch((error) => {
+        console.error('[CELL-01] 记录科普卡片展示状态失败', error);
+      });
     },
-    [sfx],
+    [markCardShown, sfx],
   );
 
   const handleAutoCardContinue = useCallback(async () => {
     if (!autoCardId || autoCardBusy) return;
-    setAutoCardBusy(true);
+    setAutoCardBusy('continue');
     try {
-      await markCardSeen(autoCardId);
+      await markCardOpened(autoCardId);
     } catch (error) {
       console.error('[CELL-01] 记录科普卡片阅读状态失败', error);
     } finally {
-      setAutoCardBusy(false);
+      setAutoCardBusy(null);
       setAutoCardId(null);
       sfx('tap');
     }
-  }, [autoCardId, autoCardBusy, markCardSeen, sfx]);
+  }, [autoCardId, autoCardBusy, markCardOpened, sfx]);
+
+  const handleAutoCardSkip = useCallback(async () => {
+    if (!autoCardId || autoCardBusy) return;
+    setAutoCardBusy('skip');
+    try {
+      await markCardSkipped(autoCardId);
+    } catch (error) {
+      console.error('[CELL-01] 记录科普卡片跳过状态失败', error);
+    } finally {
+      setAutoCardBusy(null);
+      setAutoCardId(null);
+      sfx('tap');
+    }
+  }, [autoCardId, autoCardBusy, markCardSkipped, sfx]);
 
   const handleAdvance = useCallback(async () => {
     if (advancing || autoCardId) return;
@@ -171,7 +190,7 @@ export default function StoryPage(): JSX.Element {
       : chapter.number != null
         ? `第 ${chapter.number} 章 · ${chapter.title}`
         : chapter.title;
-  const answered = QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
+  const answered = MAIN_QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
   const isAlert = node.cellState === 'alert';
   const canDecide = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
   const showDecision = canDecide && decisionNodeId === node.id;
@@ -278,10 +297,12 @@ export default function StoryPage(): JSX.Element {
             onOpenAutoCard={handleOpenAutoCard}
             onAdvance={() => void handleAdvance()}
             onRevealDecision={() => {
+              if (autoCardId) return;
               sfx('tap');
               setDecisionNodeId(node.id);
             }}
             advancing={advancing}
+            autoCardOpen={Boolean(autoCardId)}
           />
         </main>
       )}
@@ -298,12 +319,20 @@ export default function StoryPage(): JSX.Element {
         open={knowledgeOpen}
         onClose={() => setKnowledgeOpen(false)}
         focusId={knowledgeFocus}
-        seenIds={session.cardsSeen ?? []}
+        seenIds={Array.from(
+          new Set([
+            ...(session.cardsSeen ?? []),
+            ...(session.cardsOpened ?? []),
+            ...(session.cardsSkipped ?? []),
+          ]),
+        )}
       />
       <KnowledgeAutoCard
         cardId={autoCardId}
         onContinue={() => void handleAutoCardContinue()}
-        continuing={autoCardBusy}
+        continuing={autoCardBusy === 'continue'}
+        onSkip={() => void handleAutoCardSkip()}
+        skipping={autoCardBusy === 'skip'}
       />
       <ExitConfirm
         open={exitOpen}

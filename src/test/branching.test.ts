@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_COLLABORATION_MODE,
   applyReauthChoice,
   clonePermissions,
   describeBranch,
   getInitialPermissions,
-  getInvestigationContent,
   getProtocolLabel,
   getPublishFeedback,
   getQ06PresentationOrder,
@@ -15,6 +15,7 @@ import {
   permissionSummary,
   permissionsEqual,
   pickRandomDirection,
+  resolveCollaborationMode,
   resolveDirection,
   resolveDirectionForAnswer,
   resolveReauthPresetLabel,
@@ -153,6 +154,18 @@ describe('剧情上下文与反馈辅助', () => {
     expect(resolveDirection({ ...session, branch: {} })).toBeNull();
   });
 
+  it('默认协作状态恒为助手模式，旧会话缺省时安全回退', () => {
+    expect(DEFAULT_COLLABORATION_MODE).toBe('assistant');
+    expect(resolveCollaborationMode(undefined)).toBe('assistant');
+    expect(resolveCollaborationMode(null)).toBe('assistant');
+    expect(resolveCollaborationMode('assistant')).toBe('assistant');
+    const session = makeSession();
+    const ctx = getStoryContext({ ...session, branch: { directionId: 'drug' } });
+    expect(ctx.collaborationMode).toBe('assistant');
+    expect(ctx.initialProtocol).toBeNull();
+    expect(ctx.initialPermissions).toBeNull();
+  });
+
   it('describeBranch 汇总分支状态', () => {
     const branch = makeSession().branch;
     const text = describeBranch(branch);
@@ -166,7 +179,7 @@ describe('剧情上下文与反馈辅助', () => {
     expect(describeBranch({ directionId: 'drug', directionAssignedBySystem: true })).toContain('direction=drug(assigned)');
   });
 
-  it('升级点、公開反馈与调研档案文案', () => {
+  it('升级点、公開反馈与协议文案', () => {
     const up = getUpgradeSummary(DEFAULT_ALLOCATION);
     expect(up.topLabels).toEqual(['预测可靠性']);
     expect(up.max).toBe(2);
@@ -177,12 +190,5 @@ describe('剧情上下文与反馈辅助', () => {
     expect(getPublishFeedback('C').line).toContain('研究依据');
     expect(getProtocolLabel(null)).toBe('未签署');
     expect(getProtocolLabel('B')).toBe('分级授权');
-
-    const dir = resolveDirection(makeSession());
-    const files = ['A', 'B', 'C', 'D'].map((id) => getInvestigationContent(id, dir));
-    files.forEach((f) => {
-      expect(f.paragraph1.length).toBeGreaterThan(0);
-      expect(f.paragraph2.length).toBeGreaterThan(0);
-    });
   });
 });

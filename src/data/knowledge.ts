@@ -1,5 +1,16 @@
 import type { KnowledgeId } from '../game/types';
 
+/**
+ * 科普卡片触发方式：
+ * - auto：剧情推进到指定节点的指定台词（默认最后一句）后自动弹出；台词由剧情对话自然引出
+ * - report-entry：在 Q06 锁定版完整报告的对应条目旁提供入口，关闭后返回报告
+ * - archive-only：剧情中没有对应情境，仅在自由查阅的知识档案中提供
+ */
+export type KnowledgeTrigger =
+  | { type: 'auto'; nodeId: string; afterLineIndex?: number }
+  | { type: 'report-entry'; questionId: 'Q06'; itemId: 'process' }
+  | { type: 'archive-only' };
+
 export interface KnowledgeCardDef {
   id: KnowledgeId;
   code: string;
@@ -8,8 +19,8 @@ export interface KnowledgeCardDef {
   summary: string;
   points: string[];
   illustration: KnowledgeId;
-  /** 自动弹出的剧情节点；null 表示仅可在自由查阅知识档案中阅读 */
-  triggerNodeId: string | null;
+  trigger: KnowledgeTrigger;
+  /** 触发引导语：auto 卡片同时作为触发节点的最后一句台词出现；report-entry 卡片显示在报告条目旁；档案卡无 */
   triggerLine?: string;
 }
 
@@ -20,11 +31,15 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: '虚拟细胞能做什么？',
     tagline: '在计算机里模拟细胞的活动',
     summary:
-      '虚拟细胞是把真实细胞的结构、代谢和调控规律转化为计算模型，在计算机中模拟细胞的部分生命活动。它不是真实的细胞，却能帮助研究者更快地提出假设、预测变化：比如探索疾病发生发展的可能机制，或评估潜在药物的作用，从而减少一部分前期试错。',
-    points: ['模拟细胞的部分生命活动，帮助提出假设', '可用于疾病研究、药物研发等方向', '是对真实生命的简化，结果仍需实验验证'],
+      '刚才我提到，我是由虚拟细胞模型与 AI Agent 组成的。虚拟细胞，就是把真实细胞里的结构、代谢通路和基因调控规律，翻译成一套能在计算机中运行的计算模型。它没有真正的细胞膜和细胞器，却能“预演”细胞遇到药物、营养变化或疾病刺激时的反应，帮研究者在动手实验前更快地提出假设、排除一些明显的弯路。不过，模型终究是对生命的简化，许多真实细节并没有被纳入其中。所以，接下来我们一起得到的结果，都只是计算预测，还需要真实实验来检验。',
+    points: [
+      '真实细胞 → 计算模型：结构、代谢与调控规律被“翻译”成可运行的规则',
+      '用途：预演实验、提出假设、筛选值得继续验证的方向',
+      '边界：简化会带来偏差，计算预测不能代替真实实验结论',
+    ],
     illustration: 'k01',
-    triggerNodeId: 'ch1_fb01',
-    triggerLine: '研究方向已确认。不过，你知道我们将在怎样的环境中开展这些研究吗？',
+    trigger: { type: 'auto', nodeId: 'prologue', afterLineIndex: 2 },
+    triggerLine: '先看看这张知识卡吧——它能帮你理解，我究竟是怎样在计算机里“预演”细胞活动的。',
   },
   {
     id: 'k02',
@@ -32,23 +47,31 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: '当 Agent 遇见虚拟细胞',
     tagline: '能理解任务、调用工具并分步执行的 AI',
     summary:
-      'AI Agent 不只是回答问题的工具。普通问答工具通常只根据问题给出回答；而 Agent 能理解任务目标，调用模型和工具，分步执行分析，并根据中间结果调整下一步。在本项目中，CELL-01 由 AI Agent 与虚拟细胞模型组成：前者负责规划与调用，后者提供模拟能力。它的自主程度，受任务设计与人类设定的权限约束。',
-    points: ['理解任务、调用工具、分步执行', '与虚拟细胞模型配合完成模拟分析', '自主程度受任务设计与权限设置约束'],
+      '刚才你把 6 个升级点分配给了自己最看重的系统功能，接下来，就要决定我能自主做到哪一步。不妨先想一想普通的 AI 问答工具：通常你问一句，它答一句，过程到此为止。而我作为 AI Agent，会先理解任务目标，再调用虚拟细胞模型和工具分步执行，并根据中间结果调整下一步。在这间实验室里，我们分工明确：我负责规划与调用，虚拟细胞模型负责提供模拟能力。至于我能自主走多远，则由你的权限设置和任务设计共同决定。',
+    points: [
+      '问答工具：一问一答；Agent：理解目标 → 调用工具 → 分步执行 → 调整下一步',
+      'CELL-01 = AI Agent（规划与调用）+ 虚拟细胞模型（提供模拟能力）',
+      '自主程度不由 AI 自己决定，而由任务设计与人类授权划定',
+    ],
     illustration: 'k02',
-    triggerNodeId: 'ch2_fb03',
-    triggerLine: '协作模式已确认。作为一个 AI Agent，我和普通的 AI 问答工具其实有一些不同。',
+    trigger: { type: 'auto', nodeId: 'ch2_link' },
+    triggerLine: '先看看这张知识卡吧——了解我作为 AI Agent，和普通的 AI 问答工具有什么不同。',
   },
   {
     id: 'k03',
     code: 'K03',
     title: '数据不足时，虚拟细胞靠什么做预测？',
-    tagline: '用已有规律推断尚未观察的情况',
+    tagline: '用已有规律推断尚未直接验证的情况',
     summary:
-      '当缺乏直接实验数据时，虚拟细胞会依靠已有数据中总结出的规律、细胞状态之间的关系，以及合理的模型假设进行推断。它不是凭空猜测，但推断是否可靠，取决于数据覆盖的范围和假设是否成立。因此，这类结果始终带有不确定性，只能作为计算预测，不能等同于真实观察。',
-    points: ['依靠已有数据规律与模型假设进行推断', '数据覆盖范围会影响预测的可靠性', '预测带有不确定性，不等同于真实观察'],
+      '刚才在观察舱里，模型输出了一段意料之外的变化，连我也无法立刻判断它是新发现还是预测偏差。这类推断并不是凭空猜测：当缺少直接实验数据时，虚拟细胞会先借助已有数据中总结出的规律——例如哪些基因在应激时常常一起开启，哪些代谢物升高往往伴随某种状态改变；再叠加合理的模型假设，把规律外推到尚未直接验证的情况。因此，推断是否可靠，取决于数据覆盖的范围和假设是否成立。回到眼前这段异常信号：它究竟意味着什么还没有定论，在独立验证之前，始终只是一个带有不确定性的计算预测。',
+    points: [
+      '已有数据中的规律，是模型推断未知情况的起点',
+      '规律之外还要依靠模型假设，把信息“外推”到新情境',
+      '数据覆盖越有限、假设越简化，预测的不确定性越大',
+    ],
     illustration: 'k03',
-    triggerNodeId: 'ch3_fb05',
-    triggerLine: '这次模拟出现了此前未曾观察到的现象。那么，在缺乏直接实验数据的情况下，我是如何得到这一预测的呢？',
+    trigger: { type: 'auto', nodeId: 'ch3_q05', afterLineIndex: 2 },
+    triggerLine: '在正式作答前，先看看这张知识卡：当缺乏直接实验数据时，我是靠什么推断出这样的结果的？',
   },
   {
     id: 'k04',
@@ -56,10 +79,14 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: '模型给出的‘相似’，究竟在比较什么？',
     tagline: '相似不等于完全相同',
     summary:
-      '模型判断两个细胞是否相似，可以从多个维度比较：基因表达的强弱、蛋白质等分子的组成、代谢活动或功能状态等。但比较哪些指标、如何加权，都由模型设定决定。相似性高，只说明在某些指标上接近，并不等于两个细胞完全相同，也不能直接证明它们的行为或反应一致。',
-    points: ['可从基因表达、分子组成、功能状态等维度比较', '相似性取决于比较了哪些指标', '相似不等于完全相同，不能直接证明行为一致'],
+      '假如研究者问模型：“这两个细胞有多相似？”听起来很简单，实际却要先回答：在哪一个层面上相似？模型可以从多个维度比较——基因表达的强弱、蛋白质与代谢物的组成、形态结构，或是受到扰动后的功能反应。选定维度后，还要决定各项指标如何加权，这些都由模型的设定决定。所以，“相似度高”只意味着在某些指标上接近，并不说明两个细胞完全相同，也不能直接证明它们的行为或反应一致。对虚拟细胞研究来说，相似性是有用的线索，却不是可以单独依赖的结论。',
+    points: [
+      '相似性可以拆成不同层面：表达、组成、结构、功能',
+      '比较哪些维度、如何加权，取决于模型的设计',
+      '相似只是部分指标上的接近，不能替代功能与因果验证',
+    ],
     illustration: 'k04',
-    triggerNodeId: null,
+    trigger: { type: 'archive-only' },
   },
   {
     id: 'k05',
@@ -67,11 +94,15 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: 'AI 的‘黑盒’究竟黑在哪里？',
     tagline: '看得见结果，却难以看懂过程',
     summary:
-      'AI 的黑盒问题，指的是模型能给出结果，但人们很难理解它是如何一步步算出这个结果的。这是因为模型内部包含大量参数和复杂计算，连开发者也不一定能完整解释。可解释性与透明度研究，希望让分析依据和过程更清楚，帮助人们判断结果是否可信；但能提供解释，并不等于预测一定正确。',
-    points: ['内部计算过程复杂，难以完整解释', '可解释性与透明度有助于判断结果', '能提供解释 ≠ 预测一定正确'],
+      '你刚才在报告里读到：模型能给出结论，却无法把每一步计算都讲清楚。这正是 AI 研究常说的“黑盒”问题。以深度学习为代表的模型，内部往往有大量相互连接的参数，信息经过层层变换后才变成输出；即使是开发者，也很难逐条还原“为什么是这个结果”。可解释性研究希望打开这只盒子：通过展示关键依据、分析步骤或影响因素，帮助人们判断结论是否可信、可能在哪里出错。不过要记住：解释得通，不等于结论正确——模型完全可能给出清晰却错误的理由。所以，解释与验证需要同时存在。',
+    points: [
+      '黑盒：能拿到输出，却难以还原从输入到结论的完整路径',
+      '可解释性关注“能否说清依据”，是判断可信度的辅助而非保证',
+      '合理的解释也可能掩盖错误，仍需独立证据核验',
+    ],
     illustration: 'k05',
-    triggerNodeId: 'ch3_fb06',
-    triggerLine: '刚才的研究报告提供了关于预测的部分信息。但即使拥有这些信息，我们也未必能够完全理解模型内部的计算过程。这就是人工智能研究中的‘黑盒’问题。',
+    trigger: { type: 'report-entry', questionId: 'Q06', itemId: 'process' },
+    triggerLine: '模型为什么“说不清”自己的每一步？',
   },
   {
     id: 'k06',
@@ -79,11 +110,15 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: '预测不等于事实',
     tagline: '计算结果与真实观察之间总有差距',
     summary:
-      '预测是模型根据已有数据和假设得出的推断，真实观察则来自现实世界。两者之间可能出现偏差，原因包括数据不足、模型假设过于简化，以及真实细胞本身的复杂性。正因如此，预测需要真实实验和独立验证来检验。发现错误后，应检查问题来源、评估受影响的范围，主动修正结论，并说明仍然存在的不确定性。',
-    points: ['数据、假设与细胞复杂性都可能导致偏差', '预测需要真实实验与独立验证', '发现错误后应及时检查、修正并说明不确定性'],
+      '新证据与部分预测不一致，相关结论被暂停，研究所启动了问题调查——这正说明预测与事实之间存在距离。计算预测来自模型对已有数据的归纳和假设，真实观察则来自细胞在现实世界中的反应。两者对不上，常见的原因有三类：数据覆盖得不够、模型假设过于简化，或者真实细胞比模型复杂得多。此前的初步独立验证虽与预测基本一致，但初步一致并不等于最终正确。独立验证的意义，正在于用不依赖原模型的信息反复检验结论；发现偏差后，才谈得上追溯来源、修正结论并说明剩余的不确定性。',
+    points: [
+      '预测是“基于模型与数据的推断”，观察是“现实世界给出的回应”',
+      '偏差的常见来源：数据覆盖不足、假设过简、细胞本身过于复杂',
+      '独立验证用不依赖原模型的信息交叉检验，而不是把计算再跑一遍',
+    ],
     illustration: 'k06',
-    triggerNodeId: 'ch5_fb15',
-    triggerLine: '本次预测已经完成修正。回顾整个研究过程，为什么计算结果与真实观察之间会出现偏差呢？',
+    trigger: { type: 'auto', nodeId: 'ch5_fb12' },
+    triggerLine: '先看看这张知识卡：新证据面前，计算预测与真实观察之间为什么会出现差距？',
   },
   {
     id: 'k07',
@@ -91,11 +126,15 @@ export const KNOWLEDGE_CARDS: KnowledgeCardDef[] = [
     title: 'AI 能从自己的错误中学习吗？',
     tagline: '反馈与迭代，不等于能力必然提升',
     summary:
-      '在科研任务中，AI 可以根据反馈调整后续工作：例如收到错误报告后修改分析步骤，或在下一轮任务中调整策略，这一过程常被称为反馈与迭代。但需要区分：记住一次错误，并不等于真正完成了学习；一次修正，也不代表已经掌握所有类似问题。自我迭代是否带来能力提升，仍需要持续的评估与验证。',
-    points: ['Agent 可以依据反馈调整后续任务', '记住一次错误 ≠ 已完成学习', '自我迭代不意味着能力必然提升，仍需评估验证'],
+      '修正报告已经归档：受影响的结论被撤回，问题与不确定性被如实写明。你也许会问：经历这一次，我会“学乖”吗？这里需要分清几件事。根据反馈调整下一步的做法——比如修改分析步骤或修正结论表述——属于任务策略层面的调整，这次撤回并修正受影响的结论就发生在这一层面。模型学习则通常指利用新数据重新训练或微调参数，让模型内部发生改变。而自我迭代更进一步：系统能评估自己哪里做得不好、主动改进，并再次接受检验。一次修正既不代表我已经学会，也不代表能力已经提升，是否带来长期改进仍需持续评估。',
+    points: [
+      '反馈是信息回流；迭代是据此进入下一轮“执行—评估—改进”',
+      '调整一次做法或结论，不等于模型参数被重新训练',
+      '是否真正“学会”，要看能否在新问题上稳定改进并接受检验',
+    ],
     illustration: 'k07',
-    triggerNodeId: 'ch6_fb17',
-    triggerLine: '感谢你参与这次研究。我们的合作即将结束，但这次研究留下的反馈，还可能影响未来的科研任务。',
+    trigger: { type: 'auto', nodeId: 'ch5_fb14' },
+    triggerLine: '在重新审视协作协议之前，先看看这张知识卡：一次反馈，究竟会怎样影响 AI 接下来的工作？',
   },
 ];
 
@@ -111,8 +150,34 @@ export function getCardIdByCode(code: string): KnowledgeId | null {
   return KNOWLEDGE_CARDS.find((c) => c.code === code)?.id ?? null;
 }
 
-/** 返回某剧情节点上尚未阅读的自动科普卡片（每个节点最多一张） */
-export function getPendingAutoCard(nodeId: string, seen: KnowledgeId[] | undefined): KnowledgeCardDef | null {
-  const seenSet = new Set(seen ?? []);
-  return KNOWLEDGE_CARDS.find((c) => c.triggerNodeId === nodeId && !seenSet.has(c.id)) ?? null;
+/** 某个剧情节点上配置了自动触发的科普卡片 */
+export function getAutoCardsForNode(nodeId: string): KnowledgeCardDef[] {
+  return KNOWLEDGE_CARDS.filter((c) => c.trigger.type === 'auto' && c.trigger.nodeId === nodeId);
+}
+
+/** 自动卡片对应的触发台词下标（未配置时取最后一句，越界时收敛到有效范围） */
+export function getAutoLineIndex(card: KnowledgeCardDef, totalLines: number): number {
+  if (card.trigger.type !== 'auto' || totalLines <= 0) return -1;
+  const raw = card.trigger.afterLineIndex;
+  if (raw === undefined) return totalLines - 1;
+  return Math.min(Math.max(raw, 0), totalLines - 1);
+}
+
+/** 返回某剧情节点上尚未处理（未读/未跳过）的自动科普卡片（每个节点最多一张） */
+export function getPendingAutoCard(nodeId: string, processed: KnowledgeId[] | undefined): KnowledgeCardDef | null {
+  const done = new Set(processed ?? []);
+  return getAutoCardsForNode(nodeId).find((c) => !done.has(c.id)) ?? null;
+}
+
+/** 返回报告条目旁配置入口的科普卡片（如 Q06 完整报告的「分析过程」条目 → K05） */
+export function getReportEntryCard(questionId: string, itemId: string): KnowledgeCardDef | null {
+  return (
+    KNOWLEDGE_CARDS.find(
+      (c) => c.trigger.type === 'report-entry' && c.trigger.questionId === questionId && c.trigger.itemId === itemId,
+    ) ?? null
+  );
+}
+
+export function isArchiveOnlyCard(card: KnowledgeCardDef): boolean {
+  return card.trigger.type === 'archive-only';
 }

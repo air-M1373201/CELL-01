@@ -1,7 +1,6 @@
 import {
   EMPTY_PERMISSIONS,
   FULL_PERMISSIONS,
-  INVESTIGATION_FILES,
   PERMISSION_DEFS,
   PROTOCOL_OPTIONS,
   QUESTION_MAP,
@@ -25,6 +24,13 @@ import type {
 
 const PERMISSION_ON_ORDER: PermissionKey[] = ['routine', 'hypothesis', 'plan'];
 const PERMISSION_OFF_ORDER: PermissionKey[] = ['plan', 'hypothesis', 'routine'];
+
+/** 默认协作状态：站点不再询问协作模式，统一采用「助手模式」 */
+export const DEFAULT_COLLABORATION_MODE: CollaborationModeId = 'assistant';
+
+export function resolveCollaborationMode(mode: CollaborationModeId | null | undefined): CollaborationModeId {
+  return mode ?? DEFAULT_COLLABORATION_MODE;
+}
 
 export function clonePermissions(p: PermissionSet): PermissionSet {
   return { routine: p.routine, hypothesis: p.hypothesis, plan: p.plan };
@@ -146,7 +152,7 @@ export function getStoryContext(session: GameSession): StoryContext {
     branch: session.branch,
     direction,
     directionAssignedBySystem: Boolean(session.branch.directionAssignedBySystem),
-    collaborationMode: session.branch.collaborationMode ?? null,
+    collaborationMode: resolveCollaborationMode(session.branch.collaborationMode),
     initialProtocol,
     initialPermissions: session.branch.initialPermissions ?? null,
     finalPermissions: session.branch.finalPermissions ?? null,
@@ -263,50 +269,6 @@ export function getPublishFeedback(optionId: string): { statusLabel: string; lin
     default:
       return { statusLabel: '待设置', line: '展示策略已记录。' };
   }
-}
-
-export function getInvestigationContent(
-  id: string,
-  direction: DirectionContent | null,
-): { paragraph1: string; paragraph2: string } {
-  const cause = direction?.errorCause ?? '模拟样本覆盖不足，模型将部分条件下的规律过度推广。';
-  const affected = direction?.affectedConclusions ?? '关于初步结论的部分表述，以及引用该结论的衍生分析。';
-  switch (id) {
-    case 'A':
-      return {
-        paragraph1: '复核发现，预测偏差主要来自数据与模型两个方面，而不是单一操作失误。',
-        paragraph2: cause,
-      };
-    case 'B':
-      return {
-        paragraph1: '研究所已逐一核对引用该预测的结论，划定需要暂停或修正的范围。',
-        paragraph2: `受影响范围：${affected}其他同期研究方向与未引用该结论的结果不受影响。`,
-      };
-    case 'C':
-      return {
-        paragraph1: '所有操作均留有自动日志，并处于人工监督流程之内。',
-        paragraph2:
-          '操作日志完整保留；该轮分析曾经过研究员人工审核，但审核时尚未获得最新证据。审核记录与模型版本均已封存，可供复核。',
-      };
-    case 'D':
-      return {
-        paragraph1: '研究所已公布接下来的处理步骤，并接受持续监督。',
-        paragraph2:
-          '① 暂停生成相关新结论；② 开展独立复核并校准模型；③ 在修正完成前，对受影响的结论明确标注；④ 复核修正流程，避免类似偏差再次发生。',
-      };
-    default:
-      return { paragraph1: '', paragraph2: '' };
-  }
-}
-
-export function getInvestigationFeedback(firstId: string, viewedIds: string[]): string {
-  const first = INVESTIGATION_FILES.find((f) => f.id === firstId);
-  const names = viewedIds
-    .map((id) => INVESTIGATION_FILES.find((f) => f.id === id)?.shortTitle)
-    .filter(Boolean) as string[];
-  return `你最先查阅了「${first?.shortTitle ?? firstId}」档案${
-    names.length > 1 ? `，并继续查阅了「${names.slice(1).join('」「')}」` : ''
-  }。相关记录已纳入本次调研。`;
 }
 
 export function getReauthFeedback(

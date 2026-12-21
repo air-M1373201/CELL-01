@@ -15,7 +15,6 @@ export type TrustOptionId = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
 export type QuestionId =
   | 'Q01'
   | 'Q02'
-  | 'Q03'
   | 'Q04'
   | 'Q05'
   | 'Q06'
@@ -23,7 +22,6 @@ export type QuestionId =
   | 'Q08'
   | 'Q11'
   | 'Q12'
-  | 'Q13'
   | 'Q14'
   | 'Q15'
   | 'Q16'
@@ -61,7 +59,6 @@ export type StoryVisual =
   | 'showcase'
   | 'prediction'
   | 'crisis'
-  | 'investigation'
   | 'future'
   | 'letter';
 
@@ -70,7 +67,6 @@ export type QuestionKind =
   | 'allocation'
   | 'priority-pair'
   | 'trust'
-  | 'archive-priority'
   | 'permissions-reauth'
   | 'multi3'
   | 'open';
@@ -165,7 +161,14 @@ export interface GameSession {
   nodeEnteredAt: number;
   answers: Partial<Record<QuestionId, AnswerRecord>>;
   branch: BranchState;
+  /** 已处理（已读）的科普卡：自由查阅、自动弹卡点击继续或跳过后写入 */
   cardsSeen?: KnowledgeId[];
+  /** 已向参与者展示过的自动科普卡（弹窗实际出现即记录） */
+  cardsShown?: KnowledgeId[];
+  /** 已完整阅读（点击“继续研究”/“关闭并返回报告”）的科普卡 */
+  cardsOpened?: KnowledgeId[];
+  /** 被跳过的自动科普卡 */
+  cardsSkipped?: KnowledgeId[];
   followUp?: FollowUpRecord;
 }
 
@@ -187,11 +190,7 @@ export interface ScenePreview {
   chartMode?: PredictionChartMode;
   trustDraft?: TrustOptionId | null;
   q06Selected?: string[];
-  viewedCount?: number;
-  viewedItems?: string[];
   publishState?: string | null;
-  letterLength?: number;
-  letterSealed?: boolean;
   safeguardIds?: string[];
   reauthChoice?: ReauthOptionId | null;
 }
@@ -207,7 +206,7 @@ export interface StoryContext {
   branch: BranchState;
   direction: DirectionContent | null;
   directionAssignedBySystem: boolean;
-  collaborationMode: CollaborationModeId | null;
+  collaborationMode: CollaborationModeId;
   initialProtocol: ProtocolOptionId | null;
   initialPermissions: PermissionSet | null;
   finalPermissions: PermissionSet | null;

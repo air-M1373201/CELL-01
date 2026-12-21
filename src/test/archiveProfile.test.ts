@@ -14,8 +14,8 @@ describe('结局档案 buildArchiveProfile', () => {
     expect(profile.sessionId).toBe(session.id);
     expect(profile.completedAt).toBe(session.completedAt);
     expect(profile.completionStatus).toBe('completed');
-    expect(profile.answeredCount).toBe(15);
-    expect(profile.totalQuestions).toBe(15);
+    expect(profile.answeredCount).toBe(12);
+    expect(profile.totalQuestions).toBe(12);
     expect('styleTag' in profile).toBe(false);
 
     expect(profile.direction?.id).toBe('disease');
@@ -87,15 +87,13 @@ describe('结局档案 buildArchiveProfile', () => {
     expect(profile.permissionPoints[1].value).toBe('分级授权（常规操作自主，重要调整需确认）');
     expect(profile.permissionPoints[2].value).toBe(profile.reauthChoiceLabel);
 
-    expect(profile.concernPoints.map((p) => p.key)).toEqual(['incident', 'publish', 'investigation']);
+    expect(profile.concernPoints.map((p) => p.key)).toEqual(['incident', 'publish']);
     expect(profile.concernPoints[0].value).toBe(profile.incidentChoiceLabel);
     expect(profile.concernPoints[1].value).toBe(profile.publishChoiceLabel);
-    expect(profile.concernPoints[2].value).toBe(profile.firstInvestigationFocus);
     expect(profile.incidentChoiceLabel).not.toBe('未记录');
     expect(profile.publishChoiceLabel).toBe('向公众展示并说明');
-    expect(profile.firstInvestigationFocus).toBe('后续安排');
-    expect(profile.investigationOrder).toHaveLength(2);
-    expect(profile.investigationOrder[0]).toContain('后续安排');
+    expect(profile.firstInvestigationFocus).toBe('未记录');
+    expect(profile.investigationOrder).toEqual([]);
 
     expect(profile.letterSkipped).toBe(false);
     expect(profile.letterText).toBe('希望未来的科研伙伴始终保持诚实与谨慎。');
@@ -147,11 +145,29 @@ describe('结局档案 buildArchiveProfile', () => {
     expect(onlyUnknown.trustChanged).toBe(false);
   });
 
-  it('跳过 Q17 时信件为空且不出现封存文案', () => {
-    const profile = buildArchiveProfile(makeSession({ q17Text: null }));
-    expect(profile.letterSkipped).toBe(true);
-    expect(profile.letterText).toBe('');
-    expect(profile.closingMessage).not.toContain('已经封存');
+  it('跳过或尚未填写 Q17 时信件为空且不出现封存文案', () => {
+    const skipped = buildArchiveProfile(makeSession({ q17Text: null }));
+    expect(skipped.letterSkipped).toBe(true);
+    expect(skipped.letterText).toBe('');
+    expect(skipped.answeredCount).toBe(12);
+    expect(skipped.closingMessage).not.toContain('已经封存');
+
+    const session = makeSession();
+    delete session.answers.Q17;
+    const omitted = buildArchiveProfile(session);
+    expect(omitted.letterSkipped).toBe(false);
+    expect(omitted.letterText).toBe('');
+    expect(omitted.answeredCount).toBe(12);
+    expect(omitted.closingMessage).not.toContain('已经封存');
+  });
+
+  it('默认协作方式不再受已移除题目影响，任何分支均为助手模式', () => {
+    expect(buildArchiveProfile(makeSession()).collaborationModeLabel).toBe('助手模式');
+    const legacy = makeSession();
+    legacy.branch = { ...legacy.branch, collaborationMode: undefined };
+    const profile = buildArchiveProfile(legacy);
+    expect(profile.collaborationModeLabel).toBe('助手模式');
+    expect(profile.expectationPoints[2].value).toBe('助手模式');
   });
 
   it('权限收紧/扩大反映在 permissionChanged 与摘要中', () => {
@@ -191,7 +207,7 @@ describe('结局档案 buildArchiveProfile', () => {
     } as GameSession;
     const profile = buildArchiveProfile(empty);
     expect(profile.answeredCount).toBe(0);
-    expect(profile.totalQuestions).toBe(15);
+    expect(profile.totalQuestions).toBe(12);
     expect(profile.direction).toBeNull();
     expect(profile.finalPermissions).toBeNull();
     expect(profile.finalPermissionSummary).toBe('未设置');
@@ -206,10 +222,10 @@ describe('结局档案 buildArchiveProfile', () => {
     expect(profile.firstInvestigationFocus).toBe('未记录');
     expect(profile.incidentChoiceLabel).toBe('未记录');
     expect(profile.publishChoiceLabel).toBe('未记录');
-    expect(profile.letterSkipped).toBe(true);
+    expect(profile.letterSkipped).toBe(false);
     expect(profile.letterText).toBe('');
     expect(profile.initialProtocolLabel).toBe('未签署');
-    expect(profile.collaborationModeLabel).toBe('未记录');
+    expect(profile.collaborationModeLabel).toBe('助手模式');
     expect(profile.trustChanged).toBe(false);
     expect(profile.trustPoints).toHaveLength(4);
     profile.trustPoints.forEach((p) => {
@@ -218,7 +234,7 @@ describe('结局档案 buildArchiveProfile', () => {
       expect(p.trustLabel).toBe('未记录');
       expect(p.shortLabel.length).toBeGreaterThan(0);
     });
-    profile.expectationPoints.forEach((p) => expect(p.value).toBe('未记录'));
+    expect(profile.expectationPoints.map((p) => p.value)).toEqual(['未记录', '未记录', '助手模式']);
     expect(profile.permissionPoints.map((p) => p.value)).toEqual(['未签署', '未设置', '未记录']);
     profile.concernPoints.forEach((p) => expect(p.value).toBe('未记录'));
     expect(profile.closingMessage).toContain('探索员 P-TEST0001');

@@ -4,7 +4,7 @@ import { HoloButton } from '../ui/Holo';
 import { Icon } from '../ui/Icon';
 import { useTypewriter } from '../../hooks/useTypewriter';
 import { useSfx } from '../../hooks/useSfx';
-import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP } from '../../data/knowledge';
+import { KNOWLEDGE_MAP, getAutoLineIndex, getPendingAutoCard } from '../../data/knowledge';
 import { CharacterStage } from '../characters/CharacterStage';
 import { SpeechBubble, type BubbleSpeaker } from '../characters/SpeechBubble';
 import { SystemNotice } from '../characters/SystemNotice';
@@ -30,6 +30,8 @@ export interface SceneDialogueProps {
   onAdvance: () => void;
   onRevealDecision: () => void;
   advancing: boolean;
+  /** 自动科普卡片弹窗当前是否处于打开状态 */
+  autoCardOpen?: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export function SceneDialogue({
   onAdvance,
   onRevealDecision,
   advancing,
+  autoCardOpen = false,
 }: SceneDialogueProps): JSX.Element {
   const sfx = useSfx();
   const lines = useMemo(() => getStageLines(node, ctx), [node.id]);
@@ -69,20 +72,27 @@ export function SceneDialogue({
   const isDecisionKind = node.kind === 'prologue' || node.kind === 'interaction' || node.kind === 'explore';
   const revealLabel = REVEAL_LABEL[node.kind];
 
-  // 自动科普卡片：当前节点绑定了尚未阅读的卡片，且最后一句台词已完整显示时触发一次
+  // 自动科普卡片：当前节点绑定了尚未处理的卡片（未读/未跳过），推进到触发台词并完整显示后弹出一次
   const pendingAutoCard = useMemo(() => {
-    const seen = new Set(ctx.session.cardsSeen ?? []);
-    return KNOWLEDGE_CARDS.find((c) => c.triggerNodeId === node.id && !seen.has(c.id)) ?? null;
-  }, [node.id, ctx.session.cardsSeen]);
+    const done = [
+      ...(ctx.session.cardsSeen ?? []),
+      ...(ctx.session.cardsOpened ?? []),
+      ...(ctx.session.cardsSkipped ?? []),
+    ];
+    return getPendingAutoCard(node.id, done);
+  }, [node.id, ctx.session.cardsSeen, ctx.session.cardsOpened, ctx.session.cardsSkipped]);
+  const triggerLineIndex = pendingAutoCard ? getAutoLineIndex(pendingAutoCard, lines.length) : -1;
+  // 已推进到触发台词、但卡片尚未处理或被跳过：在卡片完成前不允许继续对话或进入作答
+  const atCardGate = Boolean(pendingAutoCard) && triggerLineIndex >= 0 && safeIndex >= triggerLineIndex;
   const autoCardFiredRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!pendingAutoCard) return;
-    if (!(tw.done && isLast)) return;
+    if (!pendingAutoCard || autoCardOpen) return;
+    if (!tw.done || safeIndex < triggerLineIndex) return;
     const key = `${node.id}:${pendingAutoCard.id}`;
     if (autoCardFiredRef.current === key) return;
     autoCardFiredRef.current = key;
     onOpenAutoCard(pendingAutoCard.id);
-  }, [pendingAutoCard, tw.done, isLast, node.id, onOpenAutoCard]);
+  }, [pendingAutoCard, autoCardOpen, tw.done, safeIndex, triggerLineIndex, node.id, onOpenAutoCard]);
 
   const goNext = () => {
     if (!hasMore) return;
@@ -96,11 +106,13 @@ export function SceneDialogue({
       tw.skip();
       return;
     }
+    if (atCardGate) return;
     if (hasMore) goNext();
   };
 
-  const bodyTitle = !tw.done ? '点击立即显示全文' : hasMore ? '点击继续' : undefined;
-  const bodyClickable = !tw.done || hasMore;
+  const actionsLocked = atCardGate || autoCardOpen;
+  const bodyTitle = !tw.done ? '点击立即显示全文' : atCardGate ? undefined : hasMore ? '点击继续' : undefined;
+  const bodyClickable = !tw.done || (!atCardGate && hasMore);
   const fadeTransition = { duration: reducedMotion ? 0 : 0.22, ease: 'easeOut' as const };
   const speaking: StageCharacter | null = isSystem ? null : (current.speaker as StageCharacter);
   const bubbleSpeaker = current.speaker as BubbleSpeaker;
@@ -141,12 +153,12 @@ export function SceneDialogue({
             显示全文
           </button>
         )}
-        {tw.done && hasMore && (
+        {tw.done && hasMore && !actionsLocked && (
           <HoloButton size="sm" variant="primary" iconRight="chevron-right" onClick={goNext}>
             继续
           </HoloButton>
         )}
-        {tw.done && isLast && (isFeedback || isNarrative) && (
+        {tw.done && isLast && (isFeedback || isNarrative) && !actionsLocked && (
           <HoloButton
             size="sm"
             variant={isAlert ? 'danger' : 'primary'}
@@ -157,7 +169,7 @@ export function SceneDialogue({
             {node.primaryActionLabel ?? '继续'}
           </HoloButton>
         )}
-        {tw.done && isLast && !isFeedback && !isNarrative && isDecisionKind && revealLabel && (
+        {tw.done && isLast && !isFeedback && !isNarrative && isDecisionKind && revealLabel && !actionsLocked && (
           <HoloButton size="sm" variant="primary" iconRight="arrow-right" onClick={onRevealDecision}>
             {revealLabel}
           </HoloButton>

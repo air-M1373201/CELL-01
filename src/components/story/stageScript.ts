@@ -14,9 +14,8 @@ export interface StageLine {
 }
 
 /** 适合以“玩家说出口”的方式呈现的单选题（观点/方案选择类） */
-const ECHO_OPTION_QUESTIONS = ['Q01', 'Q03', 'Q04', 'Q05', 'Q07', 'Q15'];
+const ECHO_OPTION_QUESTIONS = ['Q01', 'Q04', 'Q05', 'Q07', 'Q15'];
 const ECHO_TRUST_QUESTIONS = ['Q08', 'Q11', 'Q12', 'Q14'];
-const ECHO_LETTER_MAX_CHARS = 96;
 
 function buildPlayerEcho(questionId: string, answer: NonNullable<StoryContext['answers'][keyof StoryContext['answers']]>): string | null {
   if (ECHO_OPTION_QUESTIONS.includes(questionId)) {
@@ -25,12 +24,6 @@ function buildPlayerEcho(questionId: string, answer: NonNullable<StoryContext['a
   if (ECHO_TRUST_QUESTIONS.includes(questionId)) {
     const label = answer.optionLabels[0];
     return label ? `我的判断：${label}。` : null;
-  }
-  if (questionId === 'Q17') {
-    if (answer.skipped) return null;
-    const text = answer.answerText.trim();
-    if (!text) return null;
-    return text.length > ECHO_LETTER_MAX_CHARS ? `${text.slice(0, ECHO_LETTER_MAX_CHARS).trimEnd()}……` : text;
   }
   return null;
 }

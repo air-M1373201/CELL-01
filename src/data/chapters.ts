@@ -22,8 +22,8 @@ export const CHAPTERS: ChapterDef[] = [
     number: 2,
     code: 'CHAPTER 02',
     title: '建立我们的协作协议',
-    subtitle: '确定协作模式，签署自主权限协议',
-    objective: '探索公众期待的人机协作关系及 AI 自主权限边界',
+    subtitle: '了解 AI 伙伴的能力边界，签署自主权限协议',
+    objective: '探索公众对 AI 自主权限边界与人机分工的期待',
   },
   {
     id: 'ch3',
@@ -54,7 +54,7 @@ export const CHAPTERS: ChapterDef[] = [
     number: 6,
     code: 'CHAPTER 06',
     title: '写给未来的 CELL-01',
-    subtitle: '规划未来系统，留下你的建议',
+    subtitle: '规划未来系统，生成你的协作档案',
     objective: '把体验转化为对未来技术设计与保障机制的具体期待',
   },
   {
@@ -69,4 +69,5 @@ export const CHAPTERS: ChapterDef[] = [
 
 export const CHAPTER_MAP = Object.fromEntries(CHAPTERS.map((c) => [c.id, c])) as Record<string, ChapterDef>;
 
-export const TOTAL_QUESTIONS = 15;
+/** 主线调研题数量（12 道）；Q17 为档案页选填留言，不计入主线进度 */
+export const TOTAL_QUESTIONS = 12;

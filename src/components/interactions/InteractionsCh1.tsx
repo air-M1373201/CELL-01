@@ -13,7 +13,7 @@ import {
   UPGRADE_TOTAL_POINTS,
 } from '../../data/questions';
 import { ORGANELLE_INFO, ORGANELLE_ORDER } from '../../data/organelles';
-import type { CollaborationModeId, DirectionId, ProtocolOptionId } from '../../game/types';
+import type { DirectionId, ProtocolOptionId } from '../../game/types';
 
 /* ───────────────────────── 序章：知情同意 ───────────────────────── */
 export function ConsentPanel(): JSX.Element {
@@ -85,7 +85,7 @@ export function ConsentPanel(): JSX.Element {
           <Icon name="fingerprint" className="h-[18px] w-[18px] text-cyanx/85" />
           <h2 className="text-[16px] font-semibold text-frost">连接前说明</h2>
         </div>
-        <span className="text-[11.5px] text-frost/45">约 8–12 分钟</span>
+        <span className="text-[11.5px] text-frost/45">约 6–9 分钟</span>
       </div>
 
       <ul className="mt-4 space-y-3.5">
@@ -317,70 +317,6 @@ export function UpgradeConsole(): JSX.Element {
         >
           重置
         </button>
-      </div>
-    </InteractionFrame>
-  );
-}
-
-/* ───────────────────────── Q03 选择你的科研伙伴 ───────────────────────── */
-const COLLAB_MODE_BY_OPTION: Record<string, CollaborationModeId> = {
-  A: 'command',
-  B: 'assistant',
-  C: 'collaborative',
-};
-
-export function CollaborationChoice(): JSX.Element {
-  const question = QUESTION_MAP.Q03;
-  const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
-  const sfx = useSfx();
-  const [selected, setSelected] = useState<string | null>(null);
-  const { guard, submitting, error } = useSubmitGuard();
-
-  useEffect(() => {
-    setPreview({
-      selectedOptionId: selected,
-      collaborationMode: selected ? COLLAB_MODE_BY_OPTION[selected] : undefined,
-    });
-  }, [selected, setPreview]);
-
-  const submit = () =>
-    guard(async () => {
-      if (!selected) return;
-      sfx('confirm');
-      await answerQuestion('Q03', { optionIds: [selected] });
-    });
-
-  return (
-    <InteractionFrame
-      question={question}
-      footer={
-        <>
-          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label="建立协作链路"
-            disabled={!selected}
-            loading={submitting}
-            onClick={() => void submit()}
-            hint="协作模式会影响后续 CELL-01 的主动程度与表达方式；三种模式没有优劣之分。"
-          />
-        </>
-      }
-    >
-      <div className="space-y-2">
-        {question.options.map((opt) => (
-          <SelectableCard
-            key={opt.id}
-            icon={opt.icon}
-            title={opt.title ?? opt.label}
-            description={opt.description}
-            selected={selected === opt.id}
-            onClick={() => {
-              setSelected(opt.id);
-              sfx('select');
-            }}
-          />
-        ))}
       </div>
     </InteractionFrame>
   );

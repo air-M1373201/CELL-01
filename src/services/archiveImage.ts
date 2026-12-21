@@ -236,9 +236,9 @@ export function drawArchiveCard(profile: ArchiveProfile): HTMLCanvasElement {
   );
 
   // 08 给未来的一封信
-  const letterLines = profile.letterSkipped
-    ? ['（你选择了跳过这封选填信件）']
-    : wrapText(ctx, `“${truncate(profile.letterText, 110)}”`, CONTENT_W).slice(0, 2);
+  const letterLines = profile.letterText
+    ? wrapText(ctx, `“${truncate(profile.letterText, 110)}”`, CONTENT_W).slice(0, 2)
+    : [profile.letterSkipped ? '（你选择了跳过这封选填信件）' : '（尚未填写，欢迎在协作档案页留下选填信件）'];
   drawSection('08 · 给未来科研伙伴的一封信', letterLines, 34, 21, 2);
 
   // 结束语

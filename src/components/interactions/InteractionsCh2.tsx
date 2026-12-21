@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../ui/Icon';
-import { HoloButton } from '../ui/Holo';
 import { ConfirmBar, InteractionFrame, SelectableCard, useSubmitGuard } from './parts';
+import { KnowledgeAutoCard } from '../story/StoryOverlays';
 import { useGameStore } from '../../game/store';
 import { useSfx } from '../../hooks/useSfx';
 import {
-  INVESTIGATION_FILES,
   PERMISSION_DEFS,
   PROTOCOL_OPTIONS,
   QUESTION_MAP,
@@ -16,17 +15,17 @@ import {
   getShortOptionLabel,
   getTrustOption,
 } from '../../data/questions';
+import { getReportEntryCard } from '../../data/knowledge';
 import {
   applyReauthChoice,
   clonePermissions,
   getInitialPermissions,
-  getInvestigationContent,
   getQ06PresentationOrder,
   permissionSummary,
   permissionsEqual,
-  resolveDirection,
 } from '../../game/branching';
 import type {
+  KnowledgeId,
   PermissionKey,
   PermissionSet,
   ProtocolOptionId,
@@ -101,9 +100,16 @@ export function ReportPriorityPicker(): JSX.Element {
   const answerQuestion = useGameStore((s) => s.answerQuestion);
   const completeAnsweredNode = useGameStore((s) => s.completeAnsweredNode);
   const setPreview = useGameStore((s) => s.setPreview);
+  const markCardShown = useGameStore((s) => s.markCardShown);
+  const markCardOpened = useGameStore((s) => s.markCardOpened);
+  const markCardSkipped = useGameStore((s) => s.markCardSkipped);
   const sfx = useSfx();
   const [selected, setSelected] = useState<string[]>([]);
+  const [reportCardId, setReportCardId] = useState<KnowledgeId | null>(null);
+  const [reportCardBusy, setReportCardBusy] = useState<'continue' | 'skip' | null>(null);
   const { guard, submitting, error } = useSubmitGuard();
+
+  const k05Card = useMemo(() => getReportEntryCard('Q06', 'process'), []);
 
   const presentationOrder = useMemo(() => getQ06PresentationOrder(sessionId), [sessionId]);
   const orderedItems = useMemo(
@@ -152,56 +158,126 @@ export function ReportPriorityPicker(): JSX.Element {
       await completeAnsweredNode();
     });
 
+  const openReportCard = (id: KnowledgeId) => {
+    if (reportCardBusy) return;
+    sfx('open');
+    setReportCardId(id);
+    void markCardShown(id).catch((err) => {
+      console.error('[CELL-01] 记录科普卡片展示状态失败', err);
+    });
+  };
+
+  const handleReportCardContinue = async () => {
+    if (!reportCardId || reportCardBusy) return;
+    setReportCardBusy('continue');
+    try {
+      await markCardOpened(reportCardId);
+    } catch (err) {
+      console.error('[CELL-01] 记录科普卡片阅读状态失败', err);
+    } finally {
+      setReportCardBusy(null);
+      setReportCardId(null);
+      sfx('tap');
+    }
+  };
+
+  const handleReportCardSkip = async () => {
+    if (!reportCardId || reportCardBusy) return;
+    setReportCardBusy('skip');
+    try {
+      await markCardSkipped(reportCardId);
+    } catch (err) {
+      console.error('[CELL-01] 记录科普卡片跳过状态失败', err);
+    } finally {
+      setReportCardBusy(null);
+      setReportCardId(null);
+      sfx('tap');
+    }
+  };
+
   if (saved) {
     return (
-      <div data-q06-locked="true">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <span className="text-[11.5px] font-medium tracking-[0.14em] text-cyanx/75">研究报告 · 完整内容</span>
-          <span className="text-[11.5px] text-frost/45">已提交，选择已锁定</span>
-        </div>
-        <p className="text-[16px] font-semibold leading-relaxed text-frost sm:text-[17px]">
-          以下是你提交后统一展示的完整研究报告。
-        </p>
-        <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/45">
-          五项问答的内容与展示顺序对所有参与者完全一致；你提交的两项优先关注已被记录。
-        </p>
-        <div className="mt-3 space-y-2" data-q06-report="true">
-          {REPORT_INFO_ITEMS.map((item) => (
-            <div
-              key={item.id}
-              data-q06-report-item={item.id}
-              className="border border-frost/10 bg-ink/25 px-3 py-2.5 sm:px-3.5"
-            >
-              <div className="flex items-start gap-2.5">
-                <span className="hud-number mt-[2px] shrink-0 border border-cyanx/40 px-1.5 py-0.5 text-[10px] leading-none text-cyanx/85">
-                  {item.code}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-[13.5px] font-medium leading-snug text-frost">{item.question}</span>
-                    {savedSelected.includes(item.id) && (
-                      <span className="hud-number border border-cyanx/45 px-1 text-[10px] leading-[16px] text-cyanx/85">
-                        我的优先关注
-                      </span>
-                    )}
+      <>
+        <div data-q06-locked="true">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="text-[11.5px] font-medium tracking-[0.14em] text-cyanx/75">研究报告 · 完整内容</span>
+            <span className="text-[11.5px] text-frost/45">已提交，选择已锁定</span>
+          </div>
+          <p className="text-[16px] font-semibold leading-relaxed text-frost sm:text-[17px]">
+            以下是你提交后统一展示的完整研究报告。
+          </p>
+          <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/45">
+            五项问答的内容与展示顺序对所有参与者完全一致；你提交的两项优先关注已被记录。
+          </p>
+          <div className="mt-3 space-y-2" data-q06-report="true">
+            {REPORT_INFO_ITEMS.map((item) => {
+              const entryCard = item.id === 'process' ? k05Card : null;
+              return (
+                <div
+                  key={item.id}
+                  data-q06-report-item={item.id}
+                  className="border border-frost/10 bg-ink/25 px-3 py-2.5 sm:px-3.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className="hud-number mt-[2px] shrink-0 border border-cyanx/40 px-1.5 py-0.5 text-[10px] leading-none text-cyanx/85">
+                      {item.code}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="text-[13.5px] font-medium leading-snug text-frost">{item.question}</span>
+                        {savedSelected.includes(item.id) && (
+                          <span className="hud-number border border-cyanx/45 px-1 text-[10px] leading-[16px] text-cyanx/85">
+                            我的优先关注
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[12.5px] leading-relaxed text-frost/70">{item.answer}</p>
+                      {entryCard && (
+                        <div
+                          data-q06-k05-entry="true"
+                          className="mt-2 flex flex-wrap items-center gap-2 border border-cyanx/25 bg-cyanx/[0.06] px-2.5 py-2"
+                        >
+                          <Icon name="book-open" className="h-3.5 w-3.5 shrink-0 text-cyanx/80" />
+                          <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-frost/70">
+                            {entryCard.triggerLine}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="q06-open-k05"
+                            onClick={() => openReportCard(entryCard.id)}
+                            className="inline-flex min-h-[30px] shrink-0 items-center gap-1 border border-cyanx/40 px-2 text-[11.5px] text-cyanx/90 transition-colors hover:bg-cyanx/10"
+                          >
+                            阅读知识卡 {entryCard.code}
+                            <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-1 text-[12.5px] leading-relaxed text-frost/70">{item.answer}</p>
                 </div>
-              </div>
-            </div>
-          ))}
+              );
+            })}
+          </div>
+          <div className="mt-4">
+            {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
+            <ConfirmBar
+              label="继续研究"
+              icon="arrow-right"
+              loading={submitting}
+              onClick={() => void proceed()}
+              hint="完整研究报告已展示完毕。点击继续，返回研究进程。"
+            />
+          </div>
         </div>
-        <div className="mt-4">
-          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label="继续研究"
-            icon="arrow-right"
-            loading={submitting}
-            onClick={() => void proceed()}
-            hint="完整研究报告已展示完毕。点击继续，返回研究进程。"
-          />
-        </div>
-      </div>
+        <KnowledgeAutoCard
+          cardId={reportCardId}
+          mode="report"
+          onContinue={() => void handleReportCardContinue()}
+          continuing={reportCardBusy === 'continue'}
+          onSkip={() => void handleReportCardSkip()}
+          skipping={reportCardBusy === 'skip'}
+        />
+      </>
     );
   }
 
@@ -425,123 +501,6 @@ export function TrustCalibrator({ questionId }: { questionId: TrustQuestionId })
       <p className="mt-3 text-[11.5px] leading-relaxed text-frost/40">
         信任程度没有标准答案，可以随你获得的信息上调、下调或保持不变。
       </p>
-    </InteractionFrame>
-  );
-}
-
-/* ───────────────────────── Q13 四份调查档案 ───────────────────────── */
-export function InvestigationArchives(): JSX.Element {
-  const question = QUESTION_MAP.Q13;
-  const direction = useGameStore((s) => (s.session ? resolveDirection(s.session) : null));
-  const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
-  const sfx = useSfx();
-  const [viewed, setViewed] = useState<string[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const { guard, submitting, error } = useSubmitGuard();
-
-  useEffect(() => {
-    setPreview({ viewedItems: viewed, viewedCount: viewed.length });
-  }, [viewed, setPreview]);
-
-  const toggleFile = (id: string) => {
-    if (openId === id) {
-      setOpenId(null);
-      sfx('close');
-      return;
-    }
-    setOpenId(id);
-    setViewed((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    sfx('open');
-  };
-
-  const submit = () =>
-    guard(async () => {
-      if (viewed.length === 0) return;
-      sfx('confirm');
-      await answerQuestion('Q13', { optionIds: viewed });
-    });
-
-  const names = viewed
-    .map((id) => INVESTIGATION_FILES.find((f) => f.id === id)?.shortTitle)
-    .filter(Boolean) as string[];
-  const firstShort = names[0] ?? '';
-
-  return (
-    <InteractionFrame
-      question={question}
-      extraHeader={<span className="text-[11.5px] text-frost/45">已查阅 <span className="hud-number">{viewed.length}</span> / 4</span>}
-      footer={
-        <>
-          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label={
-              viewed.length === 0
-                ? '请先打开一份档案'
-                : viewed.length === 1
-                  ? `提交「${firstShort}」并继续`
-                  : `完成查阅并继续（已查阅 ${viewed.length}/4）`
-            }
-            disabled={viewed.length === 0}
-            loading={submitting}
-            onClick={() => void submit()}
-            hint={
-              viewed.length === 0
-                ? '先打开你最想先了解的那一份；完成首次选择后，仍可继续查阅其他档案。'
-                : `你最先查阅的是「${firstShort}」${
-                    names.length > 1 ? `，随后查阅了「${names.slice(1).join('」「')}」` : ''
-                  }。查阅顺序会被如实记录。`
-            }
-          />
-        </>
-      }
-    >
-      <div className="border border-frost/10 bg-ink/25">
-        {INVESTIGATION_FILES.map((file) => {
-          const viewedIndex = viewed.indexOf(file.id);
-          const opened = viewedIndex >= 0;
-          const isOpen = openId === file.id;
-          const content = getInvestigationContent(file.id, direction);
-          return (
-            <div
-              key={file.id}
-              className={`border-b border-frost/[0.07] transition-colors last:border-b-0 ${
-                isOpen ? 'bg-cyanx/[0.05]' : ''
-              }`}
-            >
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => toggleFile(file.id)}
-                className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left sm:px-3.5"
-              >
-                <Icon
-                  name={file.icon}
-                  className={`mt-[2px] h-[18px] w-[18px] shrink-0 transition-colors ${opened ? 'text-cyanx' : 'text-frost/40'}`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-medium leading-snug text-frost">{file.label}</span>
-                  {opened && (
-                    <span className="mt-0.5 block text-[11px] text-cyanx/75">
-                      {viewedIndex === 0 ? '最先查阅' : `第 ${viewedIndex + 1} 份查阅`}
-                    </span>
-                  )}
-                </span>
-                <Icon
-                  name={isOpen ? 'chevron-down' : 'chevron-right'}
-                  className="mt-1 h-4 w-4 shrink-0 text-frost/35"
-                />
-              </button>
-              {isOpen && (
-                <div className="space-y-1.5 border-t border-frost/[0.07] px-3 py-3 sm:pl-[42px] sm:pr-3.5">
-                  <p className="text-[13px] leading-relaxed text-frost/80">{content.paragraph1}</p>
-                  <p className="text-[13px] leading-relaxed text-frost/65">{content.paragraph2}</p>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </InteractionFrame>
   );
 }
@@ -818,86 +777,3 @@ export function SafeguardPlanner(): JSX.Element {
   );
 }
 
-/* ───────────────────────── Q17 给未来科研伙伴的一封信 ───────────────────────── */
-const LETTER_MAX = 500;
-
-export function LetterComposer(): JSX.Element {
-  const question = QUESTION_MAP.Q17;
-  const answerQuestion = useGameStore((s) => s.answerQuestion);
-  const setPreview = useGameStore((s) => s.setPreview);
-  const sfx = useSfx();
-  const [text, setText] = useState('');
-  const { guard, submitting, error } = useSubmitGuard();
-
-  useEffect(() => {
-    setPreview({ letterLength: text.length, letterSealed: false });
-  }, [text.length, setPreview]);
-
-  const trimmed = text.trim();
-
-  const submit = () =>
-    guard(async () => {
-      if (!trimmed) return;
-      sfx('seal');
-      await answerQuestion('Q17', { answerText: text });
-    });
-
-  const skip = () =>
-    guard(async () => {
-      sfx('advance');
-      await answerQuestion('Q17', { skipped: true });
-    });
-
-  return (
-    <InteractionFrame
-      question={question}
-      extraHeader={<span className="text-[11.5px] text-frost/45">选填</span>}
-      footer={
-        <>
-          {error && <p className="mb-2 text-xs text-alertx">{error}</p>}
-          <ConfirmBar
-            label="封存这封信"
-            icon="bookmark"
-            disabled={trimmed.length === 0}
-            loading={submitting}
-            onClick={() => void submit()}
-            hint={
-              trimmed.length === 0
-                ? '这是一道选填题。你可以写下想说的话，也可以直接跳过；跳过不会影响你的协作档案。'
-                : '信件会匿名纳入你的协作档案；请勿写入姓名、学校等个人身份信息。'
-            }
-            secondary={
-              <HoloButton
-                variant="ghost"
-                icon="arrow-right"
-                disabled={submitting}
-                onClick={() => void skip()}
-                className="w-full sm:w-auto"
-              >
-                跳过，直接完成
-              </HoloButton>
-            }
-          />
-        </>
-      }
-    >
-      <div className="relative">
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value.slice(0, LETTER_MAX))}
-          maxLength={LETTER_MAX}
-          rows={6}
-          aria-label="给未来科研伙伴的一封信"
-          placeholder="写下你想对未来科研伙伴说的话……（选填）"
-          className="holo-input scroll-thin min-h-[150px] w-full resize-y text-[14px] leading-relaxed"
-        />
-        <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] text-frost/45">
-          <span>可以写下期待、顾虑或建议；内容会按原文匿名存档。</span>
-          <span className={`hud-number shrink-0 text-[11px] ${text.length >= LETTER_MAX ? 'text-cyanx' : ''}`}>
-            {text.length} / {LETTER_MAX}
-          </span>
-        </div>
-      </div>
-    </InteractionFrame>
-  );
-}

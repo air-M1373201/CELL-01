@@ -3,7 +3,7 @@ import { Icon } from '../ui/Icon';
 import { HoloPanel } from '../ui/Holo';
 import { PredictionChart } from './PredictionChart';
 import { getPublishFeedback, getQ06PresentationOrder } from '../../game/branching';
-import { QUESTION_MAP, REPORT_INFO_ITEMS, INVESTIGATION_FILES, TRUST_STAGES, getTrustOption } from '../../data/questions';
+import { QUESTION_MAP, REPORT_INFO_ITEMS, TRUST_STAGES, getTrustOption } from '../../data/questions';
 import { useGameStore } from '../../game/store';
 import type { PredictionChartMode, TrustOptionId } from '../../game/types';
 import type { SceneProps } from './sceneTypes';
@@ -485,82 +485,6 @@ export function CrisisScene({ ctx, preview }: SceneProps): JSX.Element {
   );
 }
 
-/* ───────────────────────── 事件调查档案 ───────────────────────── */
-export function InvestigationScene({ ctx, preview, isFeedback }: SceneProps): JSX.Element {
-  const viewed = isFeedback ? (ctx.answers.Q13?.optionIds ?? []) : (preview.viewedItems ?? []);
-  const first = viewed[0] ?? null;
-
-  return (
-    <div className="flex h-full w-full flex-col gap-2 overflow-hidden px-3 pb-3 pt-8 sm:gap-3 sm:px-5 sm:pb-4 sm:pt-10">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Icon name="scroll-text" className="h-4 w-4 text-cyanx" />
-          <span className="hud-kicker">INCIDENT ARCHIVE // 事件调查档案</span>
-        </div>
-        <span className="chip">
-          已查阅 <span className="hud-number">{viewed.length}</span> / 4
-        </span>
-      </div>
-
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 sm:gap-3">
-        {INVESTIGATION_FILES.map((file) => {
-          const idx = viewed.indexOf(file.id);
-          const seen = idx >= 0;
-          const isFirst = first === file.id;
-          return (
-            <div
-              key={file.id}
-              className={`relative flex min-h-0 flex-col justify-between overflow-hidden border px-2.5 py-2 transition-all sm:px-3.5 sm:py-3 ${
-                seen
-                  ? isFirst
-                    ? 'border-cyanx/80 bg-cyanx/[0.1] shadow-[0_0_24px_rgba(0,217,255,0.18)]'
-                    : 'border-cyanx/45 bg-cyanx/[0.05]'
-                  : 'border-frost/12 bg-abyss/55'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center border font-display text-sm font-bold ${
-                      seen ? 'border-cyanx/70 bg-cyanx/15 text-cyanx' : 'border-frost/15 text-frost/45'
-                    }`}
-                  >
-                    {file.id}
-                  </span>
-                  <div className="min-w-0">
-                    <Icon name={file.icon} className={`h-4 w-4 ${seen ? 'text-cyanx' : 'text-frost/45'}`} />
-                    <div className={`mt-0.5 truncate text-xs font-semibold sm:text-sm ${seen ? 'text-frost' : 'text-frost/65'}`}>
-                      {file.shortTitle}
-                    </div>
-                  </div>
-                </div>
-                {seen && (
-                  <span className="chip shrink-0 px-1.5 py-0 text-[10px]">{isFirst ? '最先查阅' : `第 ${idx + 1} 份`}</span>
-                )}
-              </div>
-              <p className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-frost/55 sm:text-[11px]">
-                {file.label.split('：')[1] ?? file.label}
-              </p>
-              {!seen && (
-                <div className="pointer-events-none absolute bottom-2 right-2.5 font-hud text-[10px] tracking-[0.2em] text-frost/25">
-                  SEALED
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-center gap-2 text-[10.5px] text-frost/50">
-        <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-cyanx" />
-        {isFeedback
-          ? '系统已记录你的首次选择、查阅顺序与查阅内容；它们会纳入本次调研记录。'
-          : '先选择你此刻最想了解的档案；首次选择后，仍可继续查阅其他档案。'}
-      </div>
-    </div>
-  );
-}
-
 /* ───────────────────────── 未来科研决策窗口 ───────────────────────── */
 const FUTURE_WINDOWS = [
   { id: 'disease', icon: 'dna', title: '疾病研究', text: '探索疾病发生与发展的可能机制', direction: 'disease' },
@@ -661,13 +585,12 @@ export function FutureScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
 }
 
 /* ───────────────────────── 给未来的一封信 ───────────────────────── */
-export function LetterScene({ ctx, preview, isFeedback }: SceneProps): JSX.Element {
+export function LetterScene({ ctx }: SceneProps): JSX.Element {
   const reduced = useReduced();
   const answer = ctx.answers.Q17;
-  const text = isFeedback ? (answer && !answer.skipped ? answer.answerText : '') : '';
-  const skipped = isFeedback && (!answer || answer.skipped);
-  const length = isFeedback ? text.length : (preview.letterLength ?? 0);
-  const sealed = isFeedback ? text.length > 0 : Boolean(preview.letterSealed);
+  const text = answer && !answer.skipped ? answer.answerText : '';
+  const skipped = Boolean(answer?.skipped && text.length === 0);
+  const sealed = text.length > 0;
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden px-4 pb-3 pt-8 sm:px-8 sm:pb-4 sm:pt-10">
@@ -692,7 +615,7 @@ export function LetterScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
         <div className="flex items-center justify-between gap-2">
           <span className="hud-kicker">LETTER TO THE FUTURE // 封存信笺</span>
           <span className={`chip ${sealed ? '' : 'chip-amber'}`}>
-            {sealed ? '已封存' : skipped ? '未留下信件' : '选填 · 书写中'}
+            {sealed ? '已封存' : skipped ? '已跳过（选填）' : '选填 · 待书写'}
           </span>
         </div>
 
@@ -723,18 +646,9 @@ export function LetterScene({ ctx, preview, isFeedback }: SceneProps): JSX.Eleme
               <p className="mt-1 text-[11px] leading-relaxed text-frost/55 sm:text-xs">
                 你选择了不留下信件。它不会影响你的协作档案，你仍可以在档案中查看自己的选择与变化。
               </p>
-            ) : length > 0 ? (
-              <div className="mt-1.5 space-y-1.5">
-                <div className="h-1.5 w-[90%] rounded-full bg-cyanx/35" />
-                <div className="h-1.5 w-[74%] rounded-full bg-cyanx/25" />
-                <div className="h-1.5 w-[52%] rounded-full bg-cyanx/15" />
-                <div className="pt-0.5 text-[10.5px] text-cyanx/90">
-                  已写下 <span className="hud-number">{length}</span> 字，点击「封存」后纳入协作档案
-                </div>
-              </div>
             ) : (
               <p className="mt-1 text-[11px] leading-relaxed text-frost/55 sm:text-xs">
-                把想对未来的自己、以及未来的科研伙伴说的话写下来。信件为选填内容，将封存在你的协作档案中。
+                把想对未来的自己、以及未来的科研伙伴说的话写下来。信件为选填内容，接下来你可以在生成的协作档案中写下并封存。
               </p>
             )}
           </div>

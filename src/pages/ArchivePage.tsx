@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { buildArchiveProfile } from '../game/resultGenerator';
-import { PERMISSION_DEFS, QUESTIONS } from '../data/questions';
+import { PERMISSION_DEFS, MAIN_QUESTIONS, getQuestion } from '../data/questions';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { BootSequence } from '../components/cover/BootSequence';
 import { Icon } from '../components/ui/Icon';
@@ -157,6 +157,217 @@ const WILLING_OPTIONS: { id: Exclude<FollowUpRecord['willing'], ''>; label: stri
   { id: 'unsure', label: '暂不确定' },
   { id: 'no', label: '暂不愿意' },
 ];
+
+/* ───────────────────────── 08 给未来科研伙伴的一封信（档案页选填留言） ───────────────────────── */
+const LETTER_MAX = 500;
+
+function LetterPanel({
+  target,
+  onUpdated,
+  showNotice,
+}: {
+  target: GameSession;
+  onUpdated: (session: GameSession) => void;
+  showNotice: (message: string) => void;
+}): JSX.Element {
+  const saveArchiveLetter = useGameStore((s) => s.saveArchiveLetter);
+  const sfx = useSfx();
+  const prompt =
+    getQuestion('Q17')?.prompt ??
+    '“如果未来的我能够真正参与生命科学研究，你希望我成为什么样的科研伙伴？又有哪些事情是你希望我始终注意的？”';
+
+  const answer = target.answers.Q17;
+  const sealedText = answer && !answer.skipped ? answer.answerText : '';
+  const hasLetter = sealedText.length > 0;
+  const skipped = Boolean(answer?.skipped) && !hasLetter;
+
+  const [mode, setMode] = useState<'view' | 'edit'>('view');
+  const [text, setText] = useState(sealedText);
+  const [busy, setBusy] = useState<'seal' | 'skip' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const answerKey = `${target.id}:${answer?.answeredAt ?? ''}:${answer?.skipped ? 'skip' : 'text'}:${sealedText.length}`;
+  useEffect(() => {
+    setMode('view');
+    setText(sealedText);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answerKey]);
+
+  const formOpen = mode === 'edit' || (!hasLetter && !skipped);
+  const trimmed = text.trim();
+  const chipLabel = hasLetter ? '已封存' : skipped ? '已跳过（选填）' : formOpen ? '选填 · 书写中' : '未填写（选填）';
+
+  const startEdit = (initial: string) => {
+    setText(initial);
+    setError(null);
+    setMode('edit');
+    sfx('tap');
+  };
+
+  const seal = async () => {
+    if (busy) return;
+    if (!trimmed) {
+      setError('请写下你想说的话，或选择跳过。');
+      return;
+    }
+    setBusy('seal');
+    setError(null);
+    try {
+      const updated = await saveArchiveLetter(target.id, { answerText: text });
+      if (updated) {
+        sfx('seal');
+        setMode('view');
+        onUpdated(updated);
+        showNotice(hasLetter ? '留言修改已保存，并同步到你的协作档案。' : '信件已封存，并写入你的协作档案。');
+      } else {
+        setError('保存失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 保存档案留言失败', err);
+      setError(err instanceof Error ? err.message : '保存失败，请稍后重试。');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const skip = async () => {
+    if (busy) return;
+    setBusy('skip');
+    setError(null);
+    try {
+      const updated = await saveArchiveLetter(target.id, { skipped: true });
+      if (updated) {
+        sfx('advance');
+        setMode('view');
+        onUpdated(updated);
+        showNotice('已记录你的选择：不留言（选填）。');
+      } else {
+        setError('保存失败，请稍后重试。');
+      }
+    } catch (err) {
+      console.error('[CELL-01] 跳过档案留言失败', err);
+      setError(err instanceof Error ? err.message : '保存失败，请稍后重试。');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <HoloPanel className="px-4 py-4 sm:px-5">
+      <SectionHeader
+        icon="bookmark"
+        kicker="08 // LETTER TO THE FUTURE · 选填"
+        title="给未来科研伙伴的一封信"
+        right={<span className="chip" data-testid="archive-letter-status">{chipLabel}</span>}
+      />
+
+      {formOpen ? (
+        <div className="mt-2.5">
+          <p className="text-[12.5px] leading-relaxed text-frost/70">{prompt}</p>
+          <div className="relative mt-1.5">
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value.slice(0, LETTER_MAX))}
+              maxLength={LETTER_MAX}
+              rows={5}
+              aria-label="给未来科研伙伴的一封信"
+              data-testid="archive-letter-input"
+              placeholder="写下你想对未来科研伙伴说的话……（选填）"
+              className="holo-input scroll-thin min-h-[130px] w-full resize-y text-[13.5px] leading-relaxed"
+            />
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-frost/45">
+              <span>这是一道选填留言：可以写下期待、顾虑或建议，也可以略过。</span>
+              <span className={`hud-number shrink-0 text-[11px] ${text.length >= LETTER_MAX ? 'text-cyanx' : ''}`}>
+                {text.length} / {LETTER_MAX}
+              </span>
+            </div>
+          </div>
+          {error && <p className="mt-2 text-xs text-alertx">{error}</p>}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <HoloButton
+              variant="primary"
+              icon="bookmark"
+              loading={busy === 'seal'}
+              disabled={busy !== null || trimmed.length === 0}
+              onClick={() => void seal()}
+              data-testid="archive-letter-seal"
+              className="w-full sm:w-auto"
+            >
+              {hasLetter ? '保存修改' : '封存这封信'}
+            </HoloButton>
+            {!hasLetter && !skipped && (
+              <HoloButton
+                variant="ghost"
+                icon="arrow-right"
+                loading={busy === 'skip'}
+                disabled={busy !== null}
+                onClick={() => void skip()}
+                data-testid="archive-letter-skip"
+                className="w-full sm:w-auto"
+              >
+                跳过，不留言
+              </HoloButton>
+            )}
+            {mode === 'edit' && (hasLetter || skipped) && (
+              <HoloButton
+                variant="ghost"
+                icon="x"
+                disabled={busy !== null}
+                onClick={() => {
+                  setMode('view');
+                  setText(sealedText);
+                  setError(null);
+                  sfx('tap');
+                }}
+                data-testid="archive-letter-cancel"
+                className="w-full sm:w-auto"
+              >
+                取消修改
+              </HoloButton>
+            )}
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
+            信件会匿名纳入你的协作档案；请勿写入姓名、学校等个人身份信息。
+          </p>
+        </div>
+      ) : hasLetter ? (
+        <div className="mt-3">
+          <blockquote className="whitespace-pre-wrap border-l-2 border-cyanx/50 bg-ink/40 px-3 py-2.5 text-[13px] leading-relaxed text-frost/85">
+            {sealedText}
+          </blockquote>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <HoloButton
+              variant="ghost"
+              icon="bookmark"
+              onClick={() => startEdit(sealedText)}
+              data-testid="archive-letter-edit"
+            >
+              修改留言
+            </HoloButton>
+            <span className="text-[11px] text-frost/40">修改会覆盖此前封存的内容，仍按匿名编号保存。</span>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <p className="text-[12.5px] leading-relaxed text-frost/55">
+            你选择了跳过这封选填信件。这个选择同样会被如实记录，不会影响你的协作档案。
+          </p>
+          <div className="mt-3">
+            <HoloButton
+              variant="ghost"
+              icon="bookmark"
+              onClick={() => startEdit('')}
+              data-testid="archive-letter-write"
+            >
+              改为写信
+            </HoloButton>
+          </div>
+        </div>
+      )}
+    </HoloPanel>
+  );
+}
 
 /* ───────────────────────── 结局档案页 ───────────────────────── */
 export default function ArchivePage(): JSX.Element {
@@ -361,8 +572,8 @@ export default function ArchivePage(): JSX.Element {
           <div className="hud-kicker">ARCHIVE PENDING // 档案尚未生成</div>
           <h1 className="mt-2 text-lg font-semibold text-frost">这份任务尚未完成</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-frost/65">
-            完成全部 {QUESTIONS.length} 项科研协作互动后，才会生成《CELL-01 人机科研协作档案》。当前已记录{' '}
-            {QUESTIONS.filter((q) => Boolean(target.answers[q.id])).length}/{QUESTIONS.length} 题。
+            完成全部 {MAIN_QUESTIONS.length} 项主线科研协作互动后，才会生成《CELL-01 人机科研协作档案》。当前已记录{' '}
+            {MAIN_QUESTIONS.filter((q) => Boolean(target.answers[q.id])).length}/{MAIN_QUESTIONS.length} 题。
           </p>
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
             {canResume && (
@@ -631,12 +842,9 @@ export default function ArchivePage(): JSX.Element {
                   {p.value}
                 </InfoRow>
               ))}
-              <InfoRow label="信息核查顺序">
-                {profile.investigationOrder.length > 0 ? profile.investigationOrder.join(' → ') : '未记录'}
-              </InfoRow>
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-frost/40">
-              以上回顾来自你在意外结果处理、报告公开方式与信息核查环节中的实际选择。
+              以上回顾来自你在意外结果处理与报告公开方式中的实际选择。
             </p>
           </HoloPanel>
 
@@ -660,24 +868,8 @@ export default function ArchivePage(): JSX.Element {
             <p className="mt-2 text-[11px] text-frost/40">按你在第 16 题的点击顺序排列。</p>
           </HoloPanel>
 
-          {/* 08 给未来的一封信 */}
-          <HoloPanel className="px-4 py-4 sm:px-5">
-            <SectionHeader
-              icon="bookmark"
-              kicker="08 // OPEN FEEDBACK"
-              title="给未来科研伙伴的一封信"
-              right={<span className="chip">{profile.letterSkipped ? '已跳过（选填）' : '已封存'}</span>}
-            />
-            {profile.letterSkipped ? (
-              <p className="mt-3 text-[12.5px] leading-relaxed text-frost/55">
-                你选择了跳过这封选填信件。这个选择同样会被如实记录，不会影响你的协作档案。
-              </p>
-            ) : (
-              <blockquote className="mt-3 whitespace-pre-wrap border-l-2 border-cyanx/50 bg-ink/40 px-3 py-2.5 text-[13px] leading-relaxed text-frost/85">
-                {profile.letterText}
-              </blockquote>
-            )}
-          </HoloPanel>
+          {/* 08 给未来的一封信（选填留言，可封存 / 跳过 / 修改） */}
+          <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
 
           {/* 报告公开发布倾向（补充） */}
           <HoloPanel className="px-4 py-4 sm:px-5">

@@ -10,7 +10,6 @@ import {
 import type {
   AnswerRecord,
   BranchState,
-  CollaborationModeId,
   GameSession,
   PermissionSet,
   ProtocolOptionId,
@@ -22,7 +21,6 @@ import type {
 export interface SessionSpec {
   directionOption?: 'A' | 'B' | 'C' | 'D' | 'E';
   allocation?: Record<string, number>;
-  collab?: 'A' | 'B' | 'C';
   protocol?: ProtocolOptionId;
   q05?: string;
   q06?: string[];
@@ -33,7 +31,6 @@ export interface SessionSpec {
     Q12?: TrustOptionId;
     Q14?: TrustOptionId;
   };
-  q13?: string[];
   q15Choice?: ReauthOptionId;
   q15Final?: PermissionSet;
   q16?: string[];
@@ -60,12 +57,6 @@ const TRUST_DEFAULT: Record<'Q08' | 'Q11' | 'Q12' | 'Q14', TrustOptionId> = {
 function answerAt(index: number): string {
   return new Date(Date.UTC(2026, 10, 27, 8, 0, index)).toISOString();
 }
-
-const COLLAB_MAP: Record<'A' | 'B' | 'C', CollaborationModeId> = {
-  A: 'command',
-  B: 'assistant',
-  C: 'collaborative',
-};
 
 function makeAnswer(
   questionId: QuestionId,
@@ -97,13 +88,11 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   const participantId = 'P-TEST0001';
   const directionOption = spec.directionOption ?? 'A';
   const allocation = spec.allocation ?? DEFAULT_ALLOCATION;
-  const collab = spec.collab ?? 'B';
   const protocol = spec.protocol ?? 'B';
   const q05 = spec.q05 ?? 'B';
   const q06 = spec.q06 ?? ['basis', 'limitations'];
   const q07 = spec.q07 ?? 'C';
   const trust = { ...TRUST_DEFAULT, ...(spec.trust ?? {}) };
-  const q13 = spec.q13 ?? ['D', 'B'];
   const q15Choice = spec.q15Choice ?? 'A';
   const q16 = spec.q16 ?? ['B', 'E', 'G'];
   const q17Text = spec.q17Text === undefined ? '希望未来的科研伙伴始终保持诚实与谨慎。' : spec.q17Text;
@@ -116,7 +105,7 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   const branch: BranchState = {
     directionId: resolved.directionId,
     directionAssignedBySystem: resolved.assignedBySystem,
-    collaborationMode: COLLAB_MAP[collab],
+    collaborationMode: 'assistant',
     initialProtocol: protocol,
     initialPermissions: clonePermissions(initialPermissions),
     publishChoice: q07,
@@ -138,7 +127,6 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
     totalPoints: 6,
     topAreas: Object.keys(allocation).filter((k) => allocation[k] === Math.max(...Object.values(allocation))),
   }, 2);
-  answers.Q03 = makeAnswer('Q03', [collab], { mode: COLLAB_MAP[collab] }, 3);
   answers.Q04 = makeAnswer('Q04', [protocol], { protocol, permissions: initialPermissions }, 4);
   answers.Q05 = makeAnswer('Q05', [q05], { optionId: q05 }, 5);
   answers.Q06 = makeAnswer('Q06', q06, {
@@ -151,11 +139,6 @@ export function makeSession(spec: SessionSpec = {}): GameSession {
   (['Q08', 'Q11', 'Q12', 'Q14'] as const).forEach((qid, i) => {
     answers[qid] = makeAnswer(qid, [trust[qid]], { trustScore: null }, 8 + i);
   });
-  answers.Q13 = makeAnswer('Q13', q13, {
-    viewedOrder: q13,
-    viewedCount: q13.length,
-    firstFocus: q13[0],
-  }, 13);
   answers.Q15 = makeAnswer('Q15', [q15Choice], {
     choice: q15Choice,
     originalProtocol: protocol,

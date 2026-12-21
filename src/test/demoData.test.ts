@@ -32,7 +32,7 @@ describe('演示数据生成', () => {
     completed.forEach((s) => {
       expect(s.completedAt).toBeTruthy();
       expect(s.startedAt).toBeTruthy();
-      expect(Object.keys(s.answers)).toHaveLength(15);
+      expect(Object.keys(s.answers)).toHaveLength(13);
       expect(s.currentNodeId).toBe('__complete__');
       expect(s.consent).toBe(true);
     });
@@ -49,9 +49,10 @@ describe('演示数据生成', () => {
     expect(responses.every((r) => ids.has(r.sessionId))).toBe(true);
     expect(responses.every((r) => r.isDemo)).toBe(true);
     const answerTotal = sessions.reduce((sum, s) => sum + Object.keys(s.answers).length, 0);
-    expect(answerTotal).toBe(24 * 15 + 6 + 11);
+    expect(answerTotal).toBe(24 * 13 + 6 + 11);
     expect(responses).toHaveLength(answerTotal);
-    expect(responses.some((r) => (['Q09', 'Q10'] as string[]).includes(r.questionId))).toBe(false);
+    expect(responses).toHaveLength(329);
+    expect(responses.some((r) => (['Q03', 'Q09', 'Q10', 'Q13'] as string[]).includes(r.questionId))).toBe(false);
   });
 
   it('作答内容符合正式题目约束', () => {
@@ -82,17 +83,19 @@ describe('演示数据生成', () => {
       expect(new Set(s.answers.Q16!.optionIds).size).toBe(3);
       expect(s.answers.Q16!.optionIds.every((id) => 'ABCDEFGH'.includes(id))).toBe(true);
 
-      expect(s.answers.Q13!.optionIds.length).toBeGreaterThanOrEqual(1);
-      expect(s.answers.Q13!.optionIds.every((id) => 'ABCD'.includes(id))).toBe(true);
-
       expect(s.answers.Q08!.optionIds[0]).toMatch(/^T[1-6]$/);
       TRUST_IDS.forEach((qid) => {
         expect(qid in s.answers).toBe(true);
         expect(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']).toContain(s.answers[qid]!.optionIds[0]);
       });
       const answerKeys = Object.keys(s.answers) as string[];
+      expect(answerKeys).toHaveLength(13);
+      expect(answerKeys).not.toContain('Q03');
       expect(answerKeys).not.toContain('Q09');
       expect(answerKeys).not.toContain('Q10');
+      expect(answerKeys).not.toContain('Q13');
+      expect(answerKeys).toContain('Q17');
+      expect(s.branch.collaborationMode).toBe('assistant');
 
       expect(['A', 'B', 'C', 'D', 'E']).toContain(s.answers.Q15!.optionIds[0]);
       expect(DIRECTION_ORDER).toContain(s.branch.directionId);
@@ -123,7 +126,8 @@ describe('管理端统计 computeAdminStats', () => {
     expect(stats.overview.completionRate).toBeCloseTo(24 / 26, 10);
     expect(stats.overview.averageDurationMs).not.toBeNull();
     expect(stats.overview.averageDurationMs!).toBeGreaterThan(0);
-    expect(stats.overview.totalAnswered).toBe(24 * 15 + 6 + 11);
+    expect(stats.overview.totalAnswered).toBe(24 * 12 + 6 + 11);
+    expect(stats.overview.totalAnswered).toBe(305);
     expect(stats.overview.lastCompletedAt).toBeTruthy();
     expect(stats.sessions).toHaveLength(27);
     for (let i = 1; i < stats.sessions.length; i += 1) {
@@ -131,11 +135,17 @@ describe('管理端统计 computeAdminStats', () => {
     }
   });
 
-  it('15 题分布统计口径正确（含 Q06 五选二）', () => {
+  it('12 题 + 1 选填分布统计口径正确（含 Q06 五选二）', () => {
     const stats = computeAdminStats(sessions, 'all');
-    expect(stats.questions).toHaveLength(15);
+    expect(stats.questions).toHaveLength(13);
+    expect(stats.questions.map((q) => q.questionId)).toEqual([
+      'Q01', 'Q02', 'Q04', 'Q05', 'Q06', 'Q07', 'Q08',
+      'Q11', 'Q12', 'Q14', 'Q15', 'Q16', 'Q17',
+    ]);
+    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q03');
     expect(stats.questions.map((q) => q.questionId)).not.toContain('Q09');
     expect(stats.questions.map((q) => q.questionId)).not.toContain('Q10');
+    expect(stats.questions.map((q) => q.questionId)).not.toContain('Q13');
     stats.questions.forEach((q) => {
       expect(q.base).toBe(24);
       expect(q.answered).toBe(24);
@@ -176,11 +186,6 @@ describe('管理端统计 computeAdminStats', () => {
     expect(q06.note).toContain('恰好两项');
     expect(q06.note).toContain('不解释为信任或风险认知的绝对水平');
 
-    const q13 = byId.Q13;
-    expect(q13.options).toHaveLength(4);
-    expect(q13.options.reduce((s, o) => s + o.count, 0)).toBe(24);
-    expect(q13.extras).toHaveLength(4);
-
     const q15 = byId.Q15;
     expect(q15.options.map((o) => o.id)).toEqual(['A', 'B', 'C', 'D', 'E']);
     expect(q15.options.reduce((s, o) => s + o.count, 0)).toBe(24);
@@ -215,6 +220,7 @@ describe('管理端统计 computeAdminStats', () => {
     const skipped = q17.extras.find((e) => e.id === 'skipped')!.count;
     expect(written + skipped).toBe(24);
     expect(q17.openAnswers!.filter((a) => !a.skipped)).toHaveLength(written);
+    expect(q17.note).toContain('档案页选填留言');
   });
 
   it('四轮信任阶段与相邻阶段配对变化', () => {
@@ -255,18 +261,16 @@ describe('管理端统计 computeAdminStats', () => {
     expect(concern.label).toBe('公众顾虑');
     expect(trust.label).toBe('公众信任');
 
-    expect(expectation.primaryQuestionIds).toEqual(['Q01', 'Q02', 'Q03', 'Q17']);
-    expect(concern.primaryQuestionIds).toEqual(['Q04', 'Q05', 'Q07', 'Q13', 'Q16']);
+    expect(expectation.primaryQuestionIds).toEqual(['Q01', 'Q02']);
+    expect(concern.primaryQuestionIds).toEqual(['Q04', 'Q05', 'Q07', 'Q16']);
     expect(trust.primaryQuestionIds).toEqual(['Q06', 'Q08', 'Q11', 'Q12', 'Q14', 'Q15']);
 
-    expect(concern.relatedQuestionIds).toContain('Q04');
-    expect(concern.relatedQuestionIds).toContain('Q06');
-    expect(trust.relatedQuestionIds).toContain('Q04');
-    expect(trust.relatedQuestionIds).toContain('Q05');
-    expect(trust.relatedQuestionIds).toContain('Q06');
-    expect(trust.relatedQuestionIds).toContain('Q13');
-    expect(trust.relatedQuestionIds).toContain('Q15');
-    expect(trust.relatedQuestionIds).toContain('Q17');
+    expect(expectation.relatedQuestionIds).toEqual(['Q01', 'Q02']);
+    expect(concern.relatedQuestionIds).toEqual(['Q04', 'Q05', 'Q06', 'Q07', 'Q15', 'Q16']);
+    expect(trust.relatedQuestionIds).toEqual(['Q04', 'Q05', 'Q06', 'Q08', 'Q11', 'Q12', 'Q14', 'Q15', 'Q16']);
+    expect(trust.relatedQuestionIds).not.toContain('Q13');
+    expect(trust.relatedQuestionIds).not.toContain('Q17');
+    expect(expectation.relatedQuestionIds).not.toContain('Q17');
 
     expect(trust.trustAverage).not.toBeNull();
     expect(trust.trustAverage!).toBeGreaterThanOrEqual(0);
@@ -325,7 +329,7 @@ describe('管理端统计 computeAdminStats', () => {
     expect(stats.overview.averageDurationMs).toBeNull();
     expect(stats.overview.lastCompletedAt).toBeNull();
     expect(stats.overview.totalAnswered).toBe(0);
-    expect(stats.questions).toHaveLength(15);
+    expect(stats.questions).toHaveLength(13);
     stats.questions.forEach((q) => {
       expect(q.base).toBe(0);
       expect(q.answered).toBe(0);

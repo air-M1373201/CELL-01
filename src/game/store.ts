@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { STORY_NODE_MAP, STORY_START_NODE_ID, COMPLETE_NODE_ID, getNextNodeId, getStoryNode } from '../data/story';
-import { getQuestion } from '../data/questions';
+import { ARCHIVE_LETTER_QUESTION_ID, getQuestion } from '../data/questions';
 import type {
   FollowUpRecord,
   GameSession,
@@ -9,6 +9,7 @@ import type {
   QuestionId,
   ScenePreview,
 } from './types';
+import { DEFAULT_COLLABORATION_MODE } from './branching';
 import { surveyService } from '../services/surveyService';
 import { STORAGE_KEYS } from '../services/storageKeys';
 import { createParticipantId, createSessionId } from '../services/ids';
@@ -21,10 +22,15 @@ import {
 
 const MAX_RESPONSE_TIME_MS = 30 * 60 * 1000;
 
-// 第四轮调整移除了 Q09/Q10 交互节点；旧存档若停留在这些节点，迁移到对应的叙述节点
+// 旧存档节点迁移：已移除的交互节点/过渡节点映射到新流程中的对应节点
 const LEGACY_NODE_REMAP: Record<string, string> = {
   ch4_fb09: 'ch4_q10',
   ch4_fb10: 'ch4_q11',
+  ch2_q03: 'ch2_link',
+  ch2_fb03: 'ch2_link',
+  ch5_q13: 'ch5_q14',
+  ch5_fb13: 'ch5_q14',
+  ch6_q17: 'ch6_fb17',
 };
 
 function loadSettings(): GameSettings {
@@ -68,6 +74,15 @@ async function saveSessionSafe(session: GameSession): Promise<void> {
   }
 }
 
+/** 仅持久化会话本身，不改写当前会话指针（用于在档案页修改已完成的会话） */
+async function saveSessionOnly(session: GameSession): Promise<void> {
+  try {
+    await surveyService.saveSession(session);
+  } catch (error) {
+    console.error('[CELL-01] 保存会话失败', error);
+  }
+}
+
 export interface GameStore {
   session: GameSession | null;
   lastCompletedSession: GameSession | null;
@@ -85,6 +100,14 @@ export interface GameStore {
   completeAnsweredNode: () => Promise<void>;
   advance: () => Promise<void>;
   markCardSeen: (cardId: KnowledgeId) => Promise<void>;
+  /** 自动弹卡实际展示时记录（cardsShown） */
+  markCardShown: (cardId: KnowledgeId) => Promise<void>;
+  /** 卡片被完整阅读并关闭（“继续研究”/“关闭并返回报告”）时记录（cardsOpened + cardsSeen） */
+  markCardOpened: (cardId: KnowledgeId) => Promise<void>;
+  /** 卡片被跳过时记录（cardsSkipped + cardsSeen） */
+  markCardSkipped: (cardId: KnowledgeId) => Promise<void>;
+  /** 在协作档案页为已完成会话写入/修改选填留言（Q17），按同一 response id 覆盖保存 */
+  saveArchiveLetter: (sessionId: string, payload: AnswerPayload) => Promise<GameSession | null>;
   setPreview: (patch: Partial<ScenePreview>) => void;
   resetPreview: () => void;
   updateSettings: (patch: Partial<GameSettings>) => void;
@@ -114,9 +137,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       if (session && session.status === 'in_progress') {
         const mappedNode = LEGACY_NODE_REMAP[session.currentNodeId];
+        const cardsSeen = session.cardsSeen ?? [];
         session = {
           ...session,
-          cardsSeen: session.cardsSeen ?? [],
+          cardsSeen,
+          cardsShown: session.cardsShown ?? [],
+          cardsOpened: session.cardsOpened ?? [...cardsSeen],
+          cardsSkipped: session.cardsSkipped ?? [],
+          branch: session.branch.collaborationMode
+            ? session.branch
+            : { ...session.branch, collaborationMode: DEFAULT_COLLABORATION_MODE },
           currentNodeId: mappedNode && !STORY_NODE_MAP[session.currentNodeId] ? mappedNode : session.currentNodeId,
           nodeEnteredAt: Date.now(),
         };
@@ -149,8 +179,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentNodeId: 'prologue',
       nodeEnteredAt: now,
       answers: {},
-      branch: {},
+      branch: { collaborationMode: DEFAULT_COLLABORATION_MODE },
       cardsSeen: [],
+      cardsShown: [],
+      cardsOpened: [],
+      cardsSkipped: [],
     };
     set({ session, preview: {} });
     await saveSessionSafe(session);
@@ -315,6 +348,94 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
     set({ session: updated });
     await saveSessionSafe(updated);
+  },
+
+  markCardShown: async (cardId) => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress' || session.isDemo) return;
+    const shown = session.cardsShown ?? [];
+    if (shown.includes(cardId)) return;
+    const iso = new Date().toISOString();
+    const updated: GameSession = {
+      ...session,
+      cardsShown: [...shown, cardId],
+      updatedAt: iso,
+    };
+    set({ session: updated });
+    await saveSessionSafe(updated);
+  },
+
+  markCardOpened: async (cardId) => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress' || session.isDemo) return;
+    const opened = session.cardsOpened ?? [];
+    const seen = session.cardsSeen ?? [];
+    if (opened.includes(cardId) && seen.includes(cardId)) return;
+    const iso = new Date().toISOString();
+    const updated: GameSession = {
+      ...session,
+      cardsOpened: opened.includes(cardId) ? opened : [...opened, cardId],
+      cardsSeen: seen.includes(cardId) ? seen : [...seen, cardId],
+      updatedAt: iso,
+    };
+    set({ session: updated });
+    await saveSessionSafe(updated);
+  },
+
+  markCardSkipped: async (cardId) => {
+    const session = get().session;
+    if (!session || session.status !== 'in_progress' || session.isDemo) return;
+    const skipped = session.cardsSkipped ?? [];
+    const seen = session.cardsSeen ?? [];
+    if (skipped.includes(cardId) && seen.includes(cardId)) return;
+    const iso = new Date().toISOString();
+    const updated: GameSession = {
+      ...session,
+      cardsSkipped: skipped.includes(cardId) ? skipped : [...skipped, cardId],
+      cardsSeen: seen.includes(cardId) ? seen : [...seen, cardId],
+      updatedAt: iso,
+    };
+    set({ session: updated });
+    await saveSessionSafe(updated);
+  },
+
+  saveArchiveLetter: async (sessionId, payload) => {
+    const current = get().session?.id === sessionId ? get().session : null;
+    const target = current ?? (await surveyService.getSession(sessionId));
+    if (!target || target.status !== 'completed') return null;
+    const nowMs = Date.now();
+    const iso = new Date(nowMs).toISOString();
+    const built = createAnswerForQuestion({
+      sessionId: target.id,
+      questionId: ARCHIVE_LETTER_QUESTION_ID,
+      payload,
+      branchBefore: target.branch,
+      answeredAt: iso,
+      responseTimeMs: 0,
+    });
+    const updated: GameSession = {
+      ...target,
+      answers: { ...target.answers, [ARCHIVE_LETTER_QUESTION_ID]: built.answer },
+      updatedAt: iso,
+    };
+    const response = createResponseRecord({
+      session: updated,
+      questionId: ARCHIVE_LETTER_QUESTION_ID,
+      answer: built.answer,
+      branch: built.branchAfter,
+      totalElapsedMs: computeTotalElapsed(updated, nowMs),
+    });
+    if (get().session?.id === sessionId) set({ session: updated });
+    const last = get().lastCompletedSession;
+    if (last?.id === sessionId) set({ lastCompletedSession: updated });
+    if (updated.isDemo) return updated;
+    try {
+      await surveyService.saveResponse(response);
+    } catch (error) {
+      console.error('[CELL-01] 保存档案留言作答失败', error);
+    }
+    await saveSessionOnly(updated);
+    return updated;
   },
 
   setPreview: (patch) => set((state) => ({ preview: { ...state.preview, ...patch } })),

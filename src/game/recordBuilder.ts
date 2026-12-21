@@ -1,7 +1,6 @@
 import { CHAPTER_MAP } from '../data/chapters';
 import {
   PROTOCOL_OPTIONS,
-  QUESTIONS,
   TRUST_STAGES,
   UPGRADE_AREAS,
   UPGRADE_TOTAL_POINTS,
@@ -23,7 +22,6 @@ import {
 import type {
   AnswerRecord,
   BranchState,
-  CollaborationModeId,
   GameSession,
   PermissionSet,
   ProtocolOptionId,
@@ -131,15 +129,6 @@ export function createAnswerForQuestion(params: {
       };
       break;
     }
-    case 'Q03': {
-      const id = payload.optionIds?.[0] ?? '';
-      const map: Record<string, CollaborationModeId> = { A: 'command', B: 'assistant', C: 'collaborative' };
-      if (!map[id]) throw new Error('请选择一种协作模式。');
-      optionIds = [id];
-      branchAfter.collaborationMode = map[id];
-      answerData = { mode: map[id] };
-      break;
-    }
     case 'Q04': {
       const id = (payload.optionIds?.[0] ?? '') as ProtocolOptionId;
       if (!['A', 'B', 'C', 'D'].includes(id)) throw new Error('请选择一种权限协议。');
@@ -193,15 +182,6 @@ export function createAnswerForQuestion(params: {
       optionIds = [id];
       trustScore = opt.score;
       answerData = { trustScore: opt.score, trustLabel: opt.label, stage: stage?.key ?? null };
-      break;
-    }
-    case 'Q13': {
-      const allowed = getQuestion('Q13').options.map((o) => o.id);
-      const order = validUnique(payload.optionIds ?? [], allowed);
-      if (order.length === 0) throw new Error('请至少查阅一份档案。');
-      optionIds = order;
-      skipped = false;
-      answerData = { viewedOrder: order, viewedCount: order.length, firstFocus: order[0] };
       break;
     }
     case 'Q15': {
@@ -319,5 +299,3 @@ export function computeTotalElapsed(session: Pick<GameSession, 'startedAt' | 'cr
   if (!Number.isFinite(base)) return 0;
   return Math.max(0, nowMs - base);
 }
-
-export const ALL_QUESTIONS = QUESTIONS;

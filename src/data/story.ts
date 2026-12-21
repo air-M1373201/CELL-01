@@ -4,7 +4,6 @@ import {
   COLLAB_META,
   getIncidentFeedbackLine,
   getInitialPermissions,
-  getInvestigationFeedback,
   getProtocolExecutionLine,
   getPublishFeedback,
   getReauthFeedback,
@@ -42,7 +41,8 @@ const trustRecordLine = (ctx: StoryContext, qid: 'Q08' | 'Q11' | 'Q12' | 'Q14'):
   return `已记录你此刻的信任判断：「${opt?.label ?? '未记录'}」。`;
 };
 
-const cardTriggerLine = (id: 'k01' | 'k02' | 'k03' | 'k05' | 'k06' | 'k07'): string => KNOWLEDGE_MAP[id].triggerLine ?? '';
+/** 自动触发卡片的引导台词（与 knowledge.ts 中 triggerLine 保持同一来源） */
+const cardTrigger = (id: 'k01' | 'k02' | 'k03' | 'k05' | 'k06' | 'k07'): string => KNOWLEDGE_MAP[id].triggerLine ?? '';
 
 export const STORY_NODES: StoryNode[] = [
   // ───────────────────────── 序章 ─────────────────────────
@@ -61,6 +61,7 @@ export const STORY_NODES: StoryNode[] = [
         speaker: 'cell',
         text: '我由虚拟细胞模型与 AI Agent 组成，可以模拟部分细胞生命活动，辅助分析数据、提出研究假设，并调整虚拟研究方案。',
       },
+      { speaker: 'cell', text: cardTrigger('k01') },
       {
         speaker: 'cell',
         text: '在开始前，我需要说明：我的预测结果可能存在误差，不能替代真实实验与专业判断。',
@@ -113,7 +114,6 @@ export const STORY_NODES: StoryNode[] = [
             ? `系统随机分配的研究方向是「${d.title}」。接下来，我会围绕《${d.programName}》整理模拟数据。`
             : `已选择「${d.title}」。接下来，我会围绕《${d.programName}》整理模拟数据。`,
         },
-        { speaker: 'cell', text: cardTriggerLine('k01') },
       ];
       return lines;
     },
@@ -144,7 +144,7 @@ export const STORY_NODES: StoryNode[] = [
     sceneLabel: '升级控制台 // 配置完成',
     knowledgeCards: ['k02'],
     primaryActionLabel: '进入协作协议',
-    next: 'ch2_q03',
+    next: 'ch2_link',
     dialogue: (ctx) => {
       const allocation = ctx.answers.Q02?.answerData.allocation as Record<string, number> | undefined;
       return [
@@ -156,38 +156,23 @@ export const STORY_NODES: StoryNode[] = [
 
   // ───────────────────────── 第二章 ─────────────────────────
   {
-    id: 'ch2_q03',
-    chapterId: 'ch2',
-    kind: 'interaction',
-    visual: 'link',
-    cellState: 'talking',
-    cellStatusLabel: '等待协作设定',
-    sceneLabel: '协作大厅 // 伙伴关系',
-    questionId: 'Q03',
-    knowledgeCards: ['k02'],
-    dialogue: () => [
-      { speaker: 'cell', text: '正式研究前，我想确认一下：你希望我们以怎样的方式开展合作？' },
-      { speaker: 'system', text: '你的选择会影响我后续交流中的主动程度与表达方式。' },
-    ],
-  },
-  {
-    id: 'ch2_fb03',
+    id: 'ch2_link',
     chapterId: 'ch2',
     kind: 'feedback',
     visual: 'link',
     cellState: 'talking',
     cellStatusLabel: '协作链路已建立',
-    sceneLabel: '协作大厅 // 链路已建立',
+    sceneLabel: '协作大厅 // 能力与分工',
     knowledgeCards: ['k02'],
     primaryActionLabel: '设置自主权限',
     next: 'ch2_q04',
-    dialogue: (ctx) => {
-      const mode = ctx.collaborationMode;
-      return [
-        { speaker: 'cell', text: mode ? COLLAB_META[mode].feedback : '协作方式已记录。' },
-        { speaker: 'cell', text: cardTriggerLine('k02') },
-      ];
-    },
+    dialogue: (ctx) => [
+      {
+        speaker: 'system',
+        text: `协作链路已建立：系统默认采用「${COLLAB_META[ctx.collaborationMode].label}」——${COLLAB_META[ctx.collaborationMode].description}`,
+      },
+      { speaker: 'cell', text: `接下来要设定我的自主权限。${cardTrigger('k02')}` },
+    ],
   },
   {
     id: 'ch2_q04',
@@ -257,7 +242,7 @@ export const STORY_NODES: StoryNode[] = [
         text: `模拟中出现了一处意料之外的变化：${ctx.direction?.unexpectedFinding ?? '模型输出了一段尚未验证的异常信号。'}`,
       },
       { speaker: 'cell', text: '它可能是新的科学发现，也可能只是模型预测产生的偏差，目前还没有经过独立验证。' },
-      { speaker: 'cell', text: '你打算如何处理这一结果？' },
+      { speaker: 'cell', text: cardTrigger('k03') },
     ],
   },
   {
@@ -275,7 +260,7 @@ export const STORY_NODES: StoryNode[] = [
       const choice = ctx.answers.Q05?.optionIds[0] ?? '';
       return [
         { speaker: 'system', text: getIncidentFeedbackLine(choice, ctx.direction) },
-        { speaker: 'cell', text: cardTriggerLine('k03') },
+        { speaker: 'cell', text: '接下来，我会把这次意外结果整理进初步研究报告。' },
       ];
     },
   },
@@ -321,7 +306,7 @@ export const STORY_NODES: StoryNode[] = [
           : '你的选择已如实记录，全部五项问答已统一展示。';
       return [
         { speaker: 'system', text: recordLine },
-        { speaker: 'cell', text: cardTriggerLine('k05') },
+        { speaker: 'cell', text: '五项内容已完整展示。接下来，请决定这份报告应如何展示。' },
       ];
     },
   },
@@ -509,48 +494,13 @@ export const STORY_NODES: StoryNode[] = [
     cellStatusLabel: '相关新结论已暂停',
     sceneLabel: '系统警报 // 问题调查启动',
     knowledgeCards: ['k06'],
-    primaryActionLabel: '进入问题调查',
-    next: 'ch5_q13',
-    dialogue: (ctx) => [
-      { speaker: 'system', text: trustRecordLine(ctx, 'Q12') },
-      { speaker: 'researcher', text: '研究所已启动问题调查，并向参与者开放相关档案。' },
-      { speaker: 'cell', text: '面对这次偏差，你最想先知道什么？' },
-    ],
-  },
-  {
-    id: 'ch5_q13',
-    chapterId: 'ch5',
-    kind: 'interaction',
-    visual: 'investigation',
-    cellState: 'thinking',
-    cellStatusLabel: '问题调查进行中',
-    sceneLabel: '问题调查 // 开放档案',
-    questionId: 'Q13',
-    knowledgeCards: ['k06', 'k05'],
-    dialogue: () => [
-      { speaker: 'researcher', text: '研究所已启动问题调查，并向你开放四份相关档案。' },
-      { speaker: 'cell', text: '你最想先了解什么？完成首次选择后，你仍可继续查阅其他档案。' },
-    ],
-  },
-  {
-    id: 'ch5_fb13',
-    chapterId: 'ch5',
-    kind: 'feedback',
-    visual: 'investigation',
-    cellState: 'thinking',
-    cellStatusLabel: '调查记录已整理',
-    sceneLabel: '问题调查 // 调查记录',
-    knowledgeCards: ['k06'],
     primaryActionLabel: '查看修正报告',
     next: 'ch5_q14',
-    dialogue: (ctx) => {
-      const order = ctx.answers.Q13?.optionIds ?? [];
-      const first = ctx.answers.Q13?.answerData.firstFocus as string | undefined;
-      return [
-        { speaker: 'system', text: getInvestigationFeedback(first ?? order[0] ?? 'A', order) },
-        { speaker: 'researcher', text: '感谢你的关注。接下来，CELL-01 会提交一份修正报告。' },
-      ];
-    },
+    dialogue: (ctx) => [
+      { speaker: 'system', text: trustRecordLine(ctx, 'Q12') },
+      { speaker: 'researcher', text: '研究所已启动问题调查，正在核对这次预测偏差的来源。' },
+      { speaker: 'cell', text: cardTrigger('k06') },
+    ],
   },
   {
     id: 'ch5_q14',
@@ -581,7 +531,7 @@ export const STORY_NODES: StoryNode[] = [
     next: 'ch5_q15',
     dialogue: (ctx) => [
       { speaker: 'system', text: trustRecordLine(ctx, 'Q14') },
-      { speaker: 'cell', text: '修正报告已归档。经历这次事件后，我想问最后一个关于权限的问题。' },
+      { speaker: 'cell', text: `修正报告已归档。${cardTrigger('k07')}` },
     ],
   },
   {
@@ -618,7 +568,7 @@ export const STORY_NODES: StoryNode[] = [
       const pending = choice === 'E';
       return [
         { speaker: 'system', text: getReauthFeedback(choice, original, final, pending) },
-        { speaker: 'cell', text: cardTriggerLine('k06') },
+        { speaker: 'cell', text: '协议已更新。接下来，让我们把目光放到更长远的未来。' },
       ];
     },
   },
@@ -649,30 +599,11 @@ export const STORY_NODES: StoryNode[] = [
     cellStatusLabel: '建设计划已写入',
     sceneLabel: '未来窗口 // 优先事项已确认',
     knowledgeCards: ['k07'],
-    primaryActionLabel: '写下给未来伙伴的话',
-    next: 'ch6_q17',
+    primaryActionLabel: '生成我的协作档案',
+    next: 'ch6_fb17',
     dialogue: (ctx) => [
       { speaker: 'system', text: getSafeguardFeedback(ctx.answers.Q16?.optionIds ?? []) },
-      { speaker: 'cell', text: '这些优先项会直接影响下一阶段的系统设计。最后，我想请你留下一封信。' },
-    ],
-  },
-  {
-    id: 'ch6_q17',
-    chapterId: 'ch6',
-    kind: 'interaction',
-    visual: 'letter',
-    cellState: 'idle',
-    cellStatusLabel: '等待来信',
-    sceneLabel: '致未来 // 一封未封存的信',
-    questionId: 'Q17',
-    knowledgeCards: ['k02', 'k07'],
-    dialogue: () => [
-      { speaker: 'cell', text: '体验即将结束。在生成协作档案前，我想邀请你留下一封信。' },
-      {
-        speaker: 'system',
-        text: '如果未来的我能够真正参与生命科学研究，你希望我成为什么样的科研伙伴？又有哪些事情是你希望我始终注意的？',
-      },
-      { speaker: 'cell', text: '这是选填题。你可以写下建议，也可以直接跳过。' },
+      { speaker: 'cell', text: '这些优先项会直接影响下一阶段的系统设计。主线研究环节已经全部完成。' },
     ],
   },
   {
@@ -686,18 +617,13 @@ export const STORY_NODES: StoryNode[] = [
     knowledgeCards: ['k07'],
     primaryActionLabel: '生成我的协作档案',
     next: COMPLETE_NODE_ID,
-    dialogue: (ctx) => {
-      const skipped = Boolean(ctx.answers.Q17?.skipped);
-      return [
-        {
-          speaker: 'system',
-          text: skipped
-            ? '已跳过这封信。你的选择同样会被如实记录。'
-            : '信已封存。感谢你的建议，它会被匿名纳入调研记录。',
-        },
-        { speaker: 'cell', text: cardTriggerLine('k07') },
-      ];
-    },
+    dialogue: () => [
+      { speaker: 'system', text: '所有主线研究环节已完成，你的选择与作答已匿名记录。' },
+      {
+        speaker: 'cell',
+        text: '感谢你参与这次研究。接下来，我会生成你的协作档案；档案页面里还留着一封选填的信，等你写给未来的科研伙伴。',
+      },
+    ],
   },
 ];
 

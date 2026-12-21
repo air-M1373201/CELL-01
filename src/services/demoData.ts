@@ -1,5 +1,6 @@
-import { QUESTIONS, REPORT_INFO_ITEMS, INVESTIGATION_FILES, getQuestion } from '../data/questions';
+import { MAIN_QUESTIONS, OPTIONAL_QUESTIONS, REPORT_INFO_ITEMS, getQuestion } from '../data/questions';
 import { COMPLETE_NODE_ID, getQuestionNode } from '../data/story';
+import { DEFAULT_COLLABORATION_MODE } from '../game/branching';
 import { computeTotalElapsed, createAnswerForQuestion, createResponseRecord, type AnswerPayload } from '../game/recordBuilder';
 import type { BranchState, GameSession, QuestionId, ResponseRecord, TrustOptionId } from '../game/types';
 import { surveyService } from './surveyService';
@@ -9,15 +10,12 @@ interface Persona {
   count: number;
   direction: Record<string, number>;
   upgrade: Record<string, number>;
-  collab: Record<string, number>;
   protocol: Record<string, number>;
   q05: Record<string, number>;
   q07: Record<string, number>;
   q15: Record<string, number>;
   q16: Record<string, number>;
   q06First: string[];
-  q13Range: [number, number];
-  q13First: string[];
   trustPatterns: TrustOptionId[][];
   letterChance: number;
   letters: string[];
@@ -29,15 +27,12 @@ const PERSONAS: Persona[] = [
     count: 4,
     direction: { A: 3, B: 2, C: 1.4, D: 1.6, E: 0.7 },
     upgrade: { efficiency: 2.2, reliability: 1.6, discovery: 2.8, transparency: 1.8, usability: 1.0 },
-    collab: { A: 0.6, B: 2.2, C: 6 },
     protocol: { A: 1, B: 2.6, C: 5, D: 0.6 },
     q05: { A: 0.4, B: 3, C: 4, D: 0.8 },
     q07: { A: 0.4, B: 2, C: 4.6, D: 1.2 },
     q15: { A: 4.5, B: 0.8, C: 3, D: 0.6, E: 0.8 },
     q16: { A: 1.2, B: 2.6, C: 0.8, D: 0.8, E: 2.6, F: 0.5, G: 2.8, H: 0.3 },
     q06First: ['basis', 'process', 'limitations'],
-    q13Range: [2, 4],
-    q13First: ['D', 'B', 'A'],
     trustPatterns: [
       ['T4', 'T5', 'T3', 'T4'],
       ['T3', 'T5', 'T3', 'T4'],
@@ -55,15 +50,12 @@ const PERSONAS: Persona[] = [
     count: 4,
     direction: { A: 2, B: 2.4, C: 2, D: 2.2, E: 0.8 },
     upgrade: { efficiency: 1.2, reliability: 3.2, discovery: 1.4, transparency: 2.6, usability: 1.0 },
-    collab: { A: 1.4, B: 5.5, C: 1.8 },
     protocol: { A: 2.8, B: 4.6, C: 0.8, D: 1.4 },
     q05: { A: 1.2, B: 4.4, C: 1.2, D: 3 },
     q07: { A: 1.8, B: 4.6, C: 1.2, D: 2.6 },
     q15: { A: 3.6, B: 3.4, C: 0.4, D: 1.6, E: 1.6 },
     q16: { A: 3.4, B: 2.2, C: 2.2, D: 1.8, E: 1.0, F: 1.4, G: 0.6, H: 0.3 },
     q06First: ['limitations', 'validation', 'human_review'],
-    q13Range: [2, 4],
-    q13First: ['A', 'C', 'B'],
     trustPatterns: [
       ['T3', 'T3', 'T2', 'T3'],
       ['T3', 'T4', 'T3', 'T3'],
@@ -81,15 +73,12 @@ const PERSONAS: Persona[] = [
     count: 4,
     direction: { A: 2.4, B: 2.2, C: 1.6, D: 1.8, E: 0.9 },
     upgrade: { efficiency: 0.8, reliability: 3, discovery: 1.2, transparency: 2.8, usability: 1.2 },
-    collab: { A: 3.2, B: 3.6, C: 1.2 },
     protocol: { A: 5.6, B: 2.4, C: 0.4, D: 1.2 },
     q05: { A: 2.4, B: 2.2, C: 0.8, D: 3.8 },
     q07: { A: 3.2, B: 2.4, C: 0.6, D: 3.4 },
     q15: { A: 1.6, B: 4.6, C: 0.2, D: 3, E: 1.2 },
     q16: { A: 2.2, B: 1.4, C: 3.6, D: 2.2, E: 1.0, F: 2.4, G: 0.6, H: 0.3 },
     q06First: ['human_review', 'validation', 'limitations'],
-    q13Range: [2, 4],
-    q13First: ['C', 'A', 'D'],
     trustPatterns: [
       ['T3', 'T3', 'T1', 'T2'],
       ['T2', 'T3', 'T2', 'T2'],
@@ -107,15 +96,12 @@ const PERSONAS: Persona[] = [
     count: 4,
     direction: { A: 2.4, B: 2, C: 2.2, D: 1.8, E: 0.9 },
     upgrade: { efficiency: 1.8, reliability: 1.2, discovery: 3.2, transparency: 2, usability: 1.4 },
-    collab: { A: 0.3, B: 1.4, C: 6.4 },
     protocol: { A: 0.8, B: 1.8, C: 5.8, D: 0.5 },
     q05: { A: 0.4, B: 2.2, C: 5.2, D: 0.6 },
     q07: { A: 0.4, B: 1.2, C: 6, D: 0.9 },
     q15: { A: 3, B: 0.4, C: 4.8, D: 0.3, E: 0.8 },
     q16: { A: 1.0, B: 2.4, C: 0.6, D: 0.8, E: 3, F: 0.5, G: 3, H: 0.3 },
     q06First: ['basis', 'process', 'validation'],
-    q13Range: [2, 4],
-    q13First: ['B', 'D', 'A'],
     trustPatterns: [
       ['T4', 'T5', 'T4', 'T4'],
       ['T5', 'T5', 'T4', 'T5'],
@@ -133,15 +119,12 @@ const PERSONAS: Persona[] = [
     count: 3,
     direction: { A: 2, B: 2, C: 1.8, D: 2, E: 1.4 },
     upgrade: { efficiency: 1.8, reliability: 2, discovery: 1.6, transparency: 2, usability: 1.8 },
-    collab: { A: 1.6, B: 3.4, C: 2.6 },
     protocol: { A: 2, B: 3, C: 1.4, D: 2.4 },
     q05: { A: 1.2, B: 2.8, C: 2, D: 2.8 },
     q07: { A: 1.4, B: 2.4, C: 2, D: 2.4 },
     q15: { A: 2.6, B: 1.6, C: 1.4, D: 1.2, E: 2.8 },
     q16: { A: 2.4, B: 2.2, C: 1.8, D: 2, E: 1.6, F: 1.2, G: 1.2, H: 0.6 },
     q06First: ['limitations', 'basis', 'human_review', 'validation'],
-    q13Range: [1, 3],
-    q13First: ['A', 'C', 'D', 'B'],
     trustPatterns: [
       ['T6', 'T4', 'T3', 'T3'],
       ['T3', 'T3', 'T2', 'T3'],
@@ -156,15 +139,12 @@ const PERSONAS: Persona[] = [
     count: 3,
     direction: { A: 2.2, B: 2.6, C: 2.2, D: 1.4, E: 1 },
     upgrade: { efficiency: 3, reliability: 2, discovery: 1.2, transparency: 1.2, usability: 2.2 },
-    collab: { A: 1, B: 4, C: 2.8 },
     protocol: { A: 1.4, B: 4.4, C: 2.2, D: 0.8 },
     q05: { A: 1.8, B: 3.4, C: 2.2, D: 1.6 },
     q07: { A: 1.2, B: 2.8, C: 2.2, D: 2 },
     q15: { A: 4, B: 1.8, C: 2, D: 1.4, E: 1.2 },
     q16: { A: 2.2, B: 2.4, C: 1.6, D: 2, E: 2, F: 1, G: 1.4, H: 0.4 },
     q06First: ['process', 'basis', 'limitations'],
-    q13Range: [1, 3],
-    q13First: ['B', 'D', 'A'],
     trustPatterns: [
       ['T3', 'T4', 'T3', 'T4'],
       ['T4', 'T5', 'T3', 'T4'],
@@ -179,15 +159,12 @@ const PERSONAS: Persona[] = [
     count: 2,
     direction: { A: 2.4, B: 1.8, C: 1.8, D: 2.6, E: 1 },
     upgrade: { efficiency: 1.4, reliability: 1.6, discovery: 2.2, transparency: 2.6, usability: 1.6 },
-    collab: { A: 1, B: 3.4, C: 3.2 },
     protocol: { A: 1.2, B: 3, C: 2.4, D: 1.6 },
     q05: { A: 1, B: 3.6, C: 2.6, D: 1.6 },
     q07: { A: 1, B: 2.6, C: 2.6, D: 1.8 },
     q15: { A: 2.6, B: 1.4, C: 2.2, D: 0.8, E: 2.2 },
     q16: { A: 2, B: 2.8, C: 1.2, D: 1.8, E: 2.4, F: 1, G: 1.6, H: 0.8 },
     q06First: ['limitations', 'process', 'basis', 'validation'],
-    q13Range: [2, 4],
-    q13First: ['C', 'A', 'B', 'D'],
     trustPatterns: [
       ['T6', 'T4', 'T3', 'T4'],
       ['T4', 'T4', 'T3', 'T4'],
@@ -228,15 +205,6 @@ function pickWeighted(rng: () => number, weights: Record<string, number>, exclud
   return entries[entries.length - 1][0];
 }
 
-function shuffle<T>(rng: () => number, items: T[]): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
 function between(rng: () => number, min: number, max: number): number {
   return min + rng() * (max - min);
 }
@@ -266,21 +234,6 @@ function allocateUpgradePoints(rng: () => number, weights: Record<string, number
   return allocation;
 }
 
-function pickExplorationOrder(
-  rng: () => number,
-  allIds: string[],
-  range: [number, number],
-  firstPool: string[],
-): string[] {
-  const count = Math.round(between(rng, range[0], range[1]));
-  const rest = shuffle(rng, allIds);
-  if (firstPool.length > 0 && rng() < 0.7) {
-    const first = firstPool[Math.floor(rng() * firstPool.length)];
-    return [first, ...rest.filter((id) => id !== first)].slice(0, Math.max(1, count));
-  }
-  return rest.slice(0, Math.max(1, count));
-}
-
 function pickPriorityPair(rng: () => number, allIds: string[], preferred: string[]): string[] {
   const pool = preferred.filter((id) => allIds.includes(id));
   const first =
@@ -308,8 +261,6 @@ function buildPayload(
       return { optionIds: [pickWeighted(rng, persona.direction)] };
     case 'Q02':
       return { answerData: { allocation: allocateUpgradePoints(rng, persona.upgrade) } };
-    case 'Q03':
-      return { optionIds: [pickWeighted(rng, persona.collab)] };
     case 'Q04':
       return { optionIds: [pickWeighted(rng, persona.protocol)] };
     case 'Q05':
@@ -331,15 +282,6 @@ function buildPayload(
       const idx = TRUST_PATTERN_ORDER.indexOf(questionId);
       return { optionIds: [trustPattern[idx] ?? 'T3'] };
     }
-    case 'Q13':
-      return {
-        optionIds: pickExplorationOrder(
-          rng,
-          INVESTIGATION_FILES.map((i) => i.id),
-          persona.q13Range,
-          persona.q13First,
-        ),
-      };
     case 'Q15':
       return { optionIds: [pickWeighted(rng, persona.q15)] };
     case 'Q16': {
@@ -382,7 +324,7 @@ function buildDemoSession(
   let currentNodeId = 'prologue';
   const answers: GameSession['answers'] = {};
   const responses: ResponseRecord[] = [];
-  let branch: BranchState = {};
+  let branch: BranchState = { collaborationMode: DEFAULT_COLLABORATION_MODE };
 
   if (status === 'declined') {
     consent = false;
@@ -391,27 +333,28 @@ function buildDemoSession(
     consent = true;
     cursorMs += Math.round(between(rng, 20_000, 60_000));
     startedAt = new Date(cursorMs).toISOString();
-    const limit = status === 'completed' ? QUESTIONS.length : (spec.stopAfterCount ?? 5);
-    const questions = QUESTIONS.slice(0, limit);
+    const limit = status === 'completed' ? MAIN_QUESTIONS.length : (spec.stopAfterCount ?? 5);
+    const questions = MAIN_QUESTIONS.slice(0, limit);
+    const startedAtMs = Date.parse(startedAt);
     let lastQuestionId: QuestionId | null = null;
 
-    for (const question of questions) {
+    const recordQuestion = (questionId: QuestionId, responseTimeMs: number) => {
       cursorMs += Math.round(between(rng, 5_000, 22_000));
       const answeredAt = new Date(cursorMs).toISOString();
-      const responseTimeMs = Math.round(between(rng, 7_000, 40_000));
-      cursorMs += responseTimeMs;
-      const payload = buildPayload(persona, rng, question.id, trustPattern);
+      const measuredMs = responseTimeMs > 0 ? responseTimeMs : 0;
+      cursorMs += measuredMs;
+      const payload = buildPayload(persona, rng, questionId, trustPattern);
       const built = createAnswerForQuestion({
         sessionId,
-        questionId: question.id,
+        questionId,
         payload,
         branchBefore: branch,
         answeredAt,
-        responseTimeMs,
+        responseTimeMs: measuredMs,
       });
-      answers[question.id] = built.answer;
+      answers[questionId] = built.answer;
       branch = built.branchAfter;
-      lastQuestionId = question.id;
+      lastQuestionId = questionId;
       responses.push(
         createResponseRecord({
           session: {
@@ -424,28 +367,34 @@ function buildDemoSession(
             completedAt: null,
             status: 'in_progress',
             consent: true,
-            currentNodeId: question.id,
+            currentNodeId: questionId,
             nodeEnteredAt: cursorMs,
             answers,
             branch,
             schemaVersion: 1,
           },
-          questionId: question.id,
+          questionId,
           answer: built.answer,
           branch,
-          totalElapsedMs: Math.max(0, cursorMs - Date.parse(startedAt)),
+          totalElapsedMs: Math.max(0, cursorMs - startedAtMs),
         }),
       );
+    };
+
+    for (const question of questions) {
+      recordQuestion(question.id, Math.round(between(rng, 7_000, 40_000)));
     }
 
     if (status === 'completed') {
+      const letterQuestion = OPTIONAL_QUESTIONS.find((q) => q.id === 'Q17');
+      if (letterQuestion) recordQuestion(letterQuestion.id, 0);
       cursorMs += Math.round(between(rng, 15_000, 45_000));
       completedAt = new Date(cursorMs).toISOString();
       currentNodeId = COMPLETE_NODE_ID;
     } else {
       const nextIndex = questions.length;
-      const nextQuestion = QUESTIONS[nextIndex];
-      currentNodeId = nextQuestion ? (getQuestionNode(nextQuestion.id)?.id ?? `ch1_q01`) : 'ch6_q17';
+      const nextQuestion = MAIN_QUESTIONS[nextIndex];
+      currentNodeId = nextQuestion ? (getQuestionNode(nextQuestion.id)?.id ?? 'ch1_q01') : 'ch6_fb16';
     }
     void lastQuestionId;
   }

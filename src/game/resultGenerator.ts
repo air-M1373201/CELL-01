@@ -1,6 +1,6 @@
 import {
+  MAIN_QUESTIONS,
   PROTOCOL_OPTIONS,
-  QUESTIONS,
   REPORT_INFO_ITEMS,
   TRUST_STAGES,
   getOptionLabel,
@@ -14,6 +14,7 @@ import {
   getUpgradeSummary,
   permissionSummary,
   permissionsEqual,
+  resolveCollaborationMode,
   resolveDirection,
 } from './branching';
 import { TOTAL_QUESTIONS } from '../data/chapters';
@@ -93,8 +94,6 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   const scoredTrust = trustPoints.map((p) => p.score).filter((v): v is number => v !== null);
   const trustChanged = scoredTrust.length >= 2 && scoredTrust.some((v) => v !== scoredTrust[0]);
 
-  const q13Order = session.answers.Q13?.optionIds ?? [];
-  const q13First = ((session.answers.Q13?.answerData.firstFocus as string | undefined) ?? q13Order[0]) || '';
   const q05 = session.answers.Q05?.optionIds[0];
   const q07 = session.answers.Q07?.optionIds[0];
   const q15 = session.answers.Q15?.optionIds[0];
@@ -108,10 +107,7 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   const finalPermissionSummary = permissionSummary(finalPermissions);
   const permissionChanged = Boolean(initial && finalPermissions && !permissionsEqual(initial, finalPermissions));
   const reauthChoiceLabel = getReauthOption(q15)?.shortLabel ?? '未记录';
-  const collaborationModeLabel = session.branch.collaborationMode
-    ? COLLAB_META[session.branch.collaborationMode].label
-    : '未记录';
-  const firstInvestigationFocus = q13First ? getShortOptionLabel('Q13', q13First) : '未记录';
+  const collaborationModeLabel = COLLAB_META[resolveCollaborationMode(session.branch.collaborationMode)].label;
   const incidentChoiceLabel = q05 ? getShortOptionLabel('Q05', q05) : '未记录';
   const publishChoiceLabel = q07 ? getShortOptionLabel('Q07', q07) : '未记录';
 
@@ -126,7 +122,7 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
       label: '最希望优先升级的功能',
       value: upgrade.topLabels.length > 0 ? upgrade.topLabels.join('、') : '未记录',
     },
-    { key: 'collaboration', label: '期待的协作方式', value: collaborationModeLabel },
+    { key: 'collaboration', label: '默认协作方式', value: collaborationModeLabel },
   ];
 
   const permissionPoints: ArchivePoint[] = [
@@ -138,7 +134,6 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   const concernPoints: ArchivePoint[] = [
     { key: 'incident', label: '面对意外结果时', value: incidentChoiceLabel },
     { key: 'publish', label: '对未验证报告公开方式的态度', value: publishChoiceLabel },
-    { key: 'investigation', label: '最想先了解的问题', value: firstInvestigationFocus },
   ];
 
   const closingParts: string[] = [];
@@ -154,7 +149,7 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
   }
   closingParts.push('谢谢你的参与。你的每一次选择都会作为本次虚构科研模拟的匿名记录，成为未来系统设计的参考。');
 
-  const answeredCount = QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
+  const answeredCount = MAIN_QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length;
 
   return {
     participantId: session.participantId,
@@ -177,15 +172,16 @@ export function buildArchiveProfile(session: GameSession): ArchiveProfile {
     safeguardLabels,
     trustPoints,
     trustChanged,
-    firstInvestigationFocus,
-    investigationOrder: q13Order.map((id) => getOptionLabel('Q13', id)),
+    // 信息核查环节（原 Q13）已移除，保留字段以兼容既有档案结构
+    firstInvestigationFocus: '未记录',
+    investigationOrder: [],
     incidentChoiceLabel,
     publishChoiceLabel,
     expectationPoints,
     permissionPoints,
     concernPoints,
     letterText: q17 && !q17.skipped ? q17.answerText : '',
-    letterSkipped: !q17 || q17.skipped,
+    letterSkipped: Boolean(q17?.skipped),
     closingMessage: closingParts.join(''),
     completionStatus: 'completed',
     answeredCount,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../game/store';
-import { DIMENSION_META, QUESTIONS } from '../data/questions';
+import { DIMENSION_META, MAIN_QUESTIONS } from '../data/questions';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { Icon } from '../components/ui/Icon';
 import { HoloButton, HoloPanel, Modal } from '../components/ui/Holo';
@@ -115,7 +115,6 @@ const KIND_LABEL: Record<QuestionStat['kind'], string> = {
   allocation: '6 点分配',
   'priority-pair': '五选二（信息优先级）',
   trust: '信任量表',
-  'archive-priority': '优先查阅',
   'permissions-reauth': '方案选择 + 微调',
   multi3: '8 选 3',
   open: '选填开放题',
@@ -173,7 +172,7 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
                 {stat.openAnswers.map((a, i) => (
                   <div key={`${a.participantId}-${i}`} className="border border-frost/10 bg-ink/40 px-2.5 py-2">
                     <div className="text-[10.5px] text-frost/40">
-                      {a.participantId} · {a.skipped ? '跳过（选填）' : '已提交'}
+                      {a.participantId} · {a.skipped ? '跳过（选填）' : '已留言并封存'}
                     </div>
                     {a.skipped ? (
                       <p className="mt-0.5 text-[12px] text-frost/45">未填写内容。</p>
@@ -210,7 +209,7 @@ function QuestionCard({ stat }: { stat: QuestionStat }): JSX.Element {
             {stat.extras.length > 0 && (
               <div className="mt-2.5 border-t border-frost/[0.08] pt-2.5">
                 <div className="mb-1.5 text-[10.5px] tracking-wide text-frost/40">
-                  {stat.kind === 'archive-priority' ? '查阅率（可查阅多份）' : stat.kind === 'trust' ? '单独列出（不计入均值）' : '补充分布'}
+                  {stat.kind === 'trust' ? '单独列出（不计入均值）' : '补充分布'}
                 </div>
                 <Bars items={toBarItems(stat.extras)} neutral />
               </div>
@@ -328,7 +327,7 @@ function SessionsTable({
         </thead>
         <tbody>
           {sessions.map((s) => {
-            const answered = QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length;
+            const answered = MAIN_QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length;
             const duration =
               s.startedAt && s.completedAt ? Date.parse(s.completedAt) - Date.parse(s.startedAt) : 0;
             const followWilling = s.followUp?.submittedAt ? s.followUp.willing : '';
@@ -341,7 +340,7 @@ function SessionsTable({
                   </span>
                 </td>
                 <td className="whitespace-nowrap py-2 pr-3">{STATUS_LABEL[s.status]}</td>
-                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/{QUESTIONS.length}</td>
+                <td className="hud-number whitespace-nowrap py-2 pr-3">{answered}/{MAIN_QUESTIONS.length}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.startedAt)}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-frost/60">{fmtDateTime(s.completedAt)}</td>
                 <td className="hud-number whitespace-nowrap py-2 pr-3 text-frost/60">
@@ -892,7 +891,7 @@ export default function AdminPage(): JSX.Element {
                 ))}
               </div>
               <p className="mt-1.5 text-[10.5px] leading-relaxed text-frost/40">
-                维度归属依据正式调研题目定义：每题有一个主维度，部分题目同时计入关联维度（如 Q04、Q05、Q13、Q15、Q16 同时关联「公众信任」）。带色标签为主维度题目，灰色标签为关联维度题目。
+                维度归属依据正式调研题目定义：每题有一个主维度，部分题目同时计入关联维度（如 Q04、Q05、Q16 同时关联「公众信任」，Q06、Q15 同时关联「公众顾虑」）。带色标签为主维度题目，灰色标签为关联维度题目；Q17 为档案页选填留言，不计入维度统计。
               </p>
             </section>
 
@@ -900,7 +899,7 @@ export default function AdminPage(): JSX.Element {
             <section className="mt-4">
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <div className="hud-kicker">QUESTION DISTRIBUTIONS // {QUESTIONS.length} 题</div>
+                  <div className="hud-kicker">QUESTION DISTRIBUTIONS // {MAIN_QUESTIONS.length} 题 + 1 选填</div>
                   <h2 className="mt-0.5 text-base font-semibold text-frost">各题作答分布</h2>
                 </div>
                 <span className="text-[11px] text-frost/40">

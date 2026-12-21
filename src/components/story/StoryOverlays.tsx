@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from '../ui/Icon';
 import { HoloButton, Modal, Toggle } from '../ui/Holo';
-import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, type KnowledgeCardDef } from '../../data/knowledge';
+import { KNOWLEDGE_CARDS, KNOWLEDGE_MAP, isArchiveOnlyCard, type KnowledgeCardDef } from '../../data/knowledge';
 import type { ChapterDef, GameSettings, KnowledgeId } from '../../game/types';
 
 /* ───────────────────────── 知识卡示意图 ───────────────────────── */
@@ -171,8 +171,8 @@ function KnowledgeDiagram({ id }: { id: KnowledgeId }): JSX.Element {
   }
 }
 
-/* ───────────────────────── 知识卡正文（自由查阅与自动弹出共用） ───────────────────────── */
-function KnowledgeCardBody({ card }: { card: KnowledgeCardDef }): JSX.Element {
+/* ───────────────────────── 知识卡正文（自由查阅、自动弹出与报告内入口共用） ───────────────────────── */
+export function KnowledgeCardBody({ card }: { card: KnowledgeCardDef }): JSX.Element {
   return (
     <div data-knowledge-card={card.code} className="min-w-0">
       <div className="hud-kicker">KNOWLEDGE CARD · {card.code}</div>
@@ -236,7 +236,7 @@ export function KnowledgeModal({
                   <span className={`hud-number text-[10px] ${active ? 'text-cyanx' : 'text-frost/40'}`}>{k.code}</span>
                   <span className="flex items-center gap-1">
                     {seen && <span className="text-[10px] text-cyanx/70">已读</span>}
-                    {!k.triggerNodeId && <span className="text-[10px] text-violetx/75">档案</span>}
+                    {isArchiveOnlyCard(k) && <span className="text-[10px] text-violetx/75">档案</span>}
                   </span>
                 </span>
                 <span className={`mt-0.5 block text-[12.5px] font-medium leading-snug ${active ? 'text-cyanx' : 'text-frost/90'}`}>
@@ -256,17 +256,24 @@ export function KnowledgeModal({
   );
 }
 
-/* ───────────────────────── 自动弹出的科普卡片（剧情暂停，读后继续） ───────────────────────── */
+/* ───────────────────────── 独立科普卡片弹窗（剧情暂停自动弹出 / 报告条目旁入口） ───────────────────────── */
 export function KnowledgeAutoCard({
   cardId,
   onContinue,
   continuing = false,
+  onSkip,
+  skipping = false,
+  mode = 'auto',
 }: {
   cardId: KnowledgeId | null;
   onContinue: () => void;
   continuing?: boolean;
+  onSkip?: () => void;
+  skipping?: boolean;
+  mode?: 'auto' | 'report';
 }): JSX.Element {
   const card = cardId ? KNOWLEDGE_MAP[cardId] : null;
+  const isReport = mode === 'report';
 
   return (
     <Modal
@@ -274,23 +281,41 @@ export function KnowledgeAutoCard({
       onClose={onContinue}
       hideClose
       size="md"
-      kicker="KNOWLEDGE CARD // 剧情暂停 · 读后继续"
+      kicker={isReport ? 'KNOWLEDGE CARD // 报告辅助阅读 · 关闭后返回报告' : 'KNOWLEDGE CARD // 剧情暂停 · 读后继续'}
       title={card ? `${card.code} · ${card.title}` : '科普知识卡'}
       footer={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[11.5px] leading-relaxed text-frost/45">
-            剧情已暂停。阅读完成后点击按钮，返回当前研究进程。
+            {isReport
+              ? '完整研究报告已保留在下方。阅读完成后点击按钮，返回报告。'
+              : '剧情已暂停。阅读完成后点击按钮，返回当前研究进程；也可以选择跳过。'}
           </span>
-          <HoloButton
-            variant="primary"
-            icon="arrow-right"
-            loading={continuing}
-            onClick={onContinue}
-            data-testid="knowledge-auto-continue"
-            className="w-full sm:w-auto"
-          >
-            继续研究
-          </HoloButton>
+          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center">
+            {onSkip && (
+              <HoloButton
+                variant="ghost"
+                icon="chevron-right"
+                loading={skipping}
+                disabled={continuing}
+                onClick={onSkip}
+                data-testid="knowledge-auto-skip"
+                className="w-full sm:w-auto"
+              >
+                跳过
+              </HoloButton>
+            )}
+            <HoloButton
+              variant="primary"
+              icon="arrow-right"
+              loading={continuing}
+              disabled={skipping}
+              onClick={onContinue}
+              data-testid="knowledge-auto-continue"
+              className="w-full sm:w-auto"
+            >
+              {isReport ? '关闭并返回报告' : '继续研究'}
+            </HoloButton>
+          </div>
         </div>
       }
     >

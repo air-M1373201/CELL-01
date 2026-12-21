@@ -14,7 +14,6 @@ import {
 import {
   CrisisScene,
   FutureScene,
-  InvestigationScene,
   LetterScene,
   PredictionScene,
   ReportScene,
@@ -34,7 +33,6 @@ const SCENES: Record<StoryNode['visual'], (props: SceneProps) => JSX.Element> = 
   showcase: ShowcaseScene,
   prediction: PredictionScene,
   crisis: CrisisScene,
-  investigation: InvestigationScene,
   future: FutureScene,
   letter: LetterScene,
 };

@@ -1,5 +1,7 @@
 import {
   DIMENSION_META,
+  MAIN_QUESTIONS,
+  OPTIONAL_QUESTIONS,
   QUESTIONS,
   TRUST_OPTIONS,
   TRUST_STAGES,
@@ -283,20 +285,6 @@ function buildQuestionStat(questionId: QuestionId, completed: GameSession[]): Qu
       return stat;
     }
 
-    case 'archive-priority': {
-      const files = QUESTIONS.find((item) => item.id === 'Q13')!.options;
-      stat.options = files.map((file) => {
-        const count = answers.filter((a) => a.optionIds[0] === file.id).length;
-        return { id: file.id, label: `首选：${file.title ?? file.label}`, count, ratio: ratio(count, stat.answered) };
-      });
-      stat.extras = files.map((file) => {
-        const count = answers.filter((a) => a.optionIds.includes(file.id)).length;
-        return { id: `open_${file.id}`, label: `查阅：${file.title ?? file.label}`, count, ratio: ratio(count, stat.answered) };
-      });
-      stat.note = '「首选」为该题最先打开的档案；「查阅」为完成首次选择后继续打开过的比例（可查阅多份）。';
-      return stat;
-    }
-
     case 'permissions-reauth': {
       const q = QUESTIONS.find((item) => item.id === 'Q15')!;
       const built = buildSingleStat(questionId, answers, base, q.options.map((o) => o.id), {});
@@ -330,7 +318,7 @@ function buildQuestionStat(questionId: QuestionId, completed: GameSession[]): Qu
       const skipped = answers.filter((a) => a.skipped || !a.answerText.trim());
       const submitted = answers.length - skipped.length;
       stat.extras = [
-        { id: 'submitted', label: '已写信并封存', count: submitted, ratio: ratio(submitted, stat.answered) },
+        { id: 'submitted', label: '已留言并封存', count: submitted, ratio: ratio(submitted, stat.answered) },
         { id: 'skipped', label: '跳过（选填）', count: skipped.length, ratio: ratio(skipped.length, stat.answered) },
       ];
       stat.openAnswers = pairs.map(({ session, answer }) => ({
@@ -338,7 +326,7 @@ function buildQuestionStat(questionId: QuestionId, completed: GameSession[]): Qu
         text: answer.answerText,
         skipped: Boolean(answer.skipped) || !answer.answerText.trim(),
       }));
-      stat.note = '信件为选填开放题，未做任何关键词评判，原文列出供定性分析。';
+      stat.note = '档案页选填留言：未填写者不计入本题已作答人数；内容未做任何关键词评判，原文列出供定性分析。';
       return stat;
     }
 
@@ -432,15 +420,11 @@ function highlightOf(stat: QuestionStat): string {
     case 'open': {
       const submitted = stat.extras[0]?.count ?? 0;
       const skipped = stat.extras[1]?.count ?? 0;
-      return `提交 ${submitted} 封 · 跳过 ${skipped} 人`;
+      return `封存 ${submitted} 封 · 跳过 ${skipped} 人`;
     }
     case 'multi3': {
       const top = topOptions(stat.options);
       return top.length > 0 ? `入选最多：${top.map((o) => o.label).join('、')}（${pct(top[0].ratio)}）` : '暂无数据';
-    }
-    case 'archive-priority': {
-      const top = topOptions(stat.options);
-      return top.length > 0 ? `最先查阅最多：${top.map((o) => o.label.replace(/^首选：/, '')).join('、')}（${pct(top[0].ratio)}）` : '暂无数据';
     }
     default: {
       const top = topOptions(stat.options);
@@ -476,19 +460,19 @@ export function computeAdminStats(allSessions: GameSession[], filter: AdminFilte
     averageDurationMs: mean(durations),
     lastCompletedAt: completed[0]?.completedAt ?? null,
     totalAnswered: sessions.reduce(
-      (sum, s) => sum + QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length,
+      (sum, s) => sum + MAIN_QUESTIONS.filter((q) => Boolean(s.answers[q.id])).length,
       0,
     ),
   };
 
-  const questions = QUESTIONS.map((q) => buildQuestionStat(q.id, completed));
+  const questions = [...MAIN_QUESTIONS, ...OPTIONAL_QUESTIONS].map((q) => buildQuestionStat(q.id, completed));
   const { stages: trustStages, transitions: trustTransitions } = computeTrustSummaries(completed, questions);
 
   const statByQ = new Map(questions.map((q) => [q.questionId, q]));
   const dimensions: DimensionStat[] = (Object.keys(DIMENSION_META) as DimensionId[]).map((dimId) => {
     const meta = DIMENSION_META[dimId];
-    const primary = QUESTIONS.filter((q) => q.dimension === dimId);
-    const related = QUESTIONS.filter((q) => q.dimension === dimId || q.secondaryDimensions?.includes(dimId));
+    const primary = MAIN_QUESTIONS.filter((q) => q.dimension === dimId);
+    const related = MAIN_QUESTIONS.filter((q) => q.dimension === dimId || q.secondaryDimensions?.includes(dimId));
     const primaryStats = primary.map((q) => statByQ.get(q.id)).filter((s): s is QuestionStat => Boolean(s));
     const trustAverage =
       dimId === 'trust'

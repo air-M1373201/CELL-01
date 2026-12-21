@@ -12,7 +12,7 @@ export const DIMENSION_META: Record<DimensionId, { label: string; short: string;
   expectation: {
     label: '公众期待',
     short: '期待',
-    description: '应用方向偏好、功能优先级、人机协作模式',
+    description: '应用方向偏好、功能优先级',
   },
   concern: {
     label: '公众顾虑',
@@ -22,7 +22,7 @@ export const DIMENSION_META: Record<DimensionId, { label: string; short: string;
   trust: {
     label: '公众信任',
     short: '信任',
-    description: '信任度变化、信息查阅行为、错误修正后的信任及授权变化',
+    description: '信任度变化、错误修正后的信任及授权变化',
   },
 };
 
@@ -96,13 +96,6 @@ export const REPORT_INFO_ITEMS: {
     answer: '目前该结果仍属于计算预测，尚未获得独立实验的证实。',
     icon: 'flask-conical',
   },
-];
-
-export const INVESTIGATION_FILES: { id: string; label: string; shortTitle: string; icon: string }[] = [
-  { id: 'A', label: '错误来源：为什么会出现预测偏差？', shortTitle: '错误来源', icon: 'search-code' },
-  { id: 'B', label: '影响范围：此前有哪些研究结论可能受到影响？', shortTitle: '影响范围', icon: 'radar' },
-  { id: 'C', label: '监督记录：AI的相关操作是否经过记录与人工监督？', shortTitle: '监督记录', icon: 'scroll-text' },
-  { id: 'D', label: '后续安排：研究所将如何处理问题并防止类似情况再次发生？', shortTitle: '后续安排', icon: 'clipboard-list' },
 ];
 
 export const UPGRADE_AREAS: { id: string; title: string; description: string; label: string; icon: string }[] = [
@@ -233,22 +226,6 @@ export const QUESTIONS: QuestionDef[] = [
     researchPurpose: '通过有限资源分配，了解公众对于不同功能的相对重视程度。',
   },
   {
-    id: 'Q03',
-    number: 3,
-    chapterId: 'ch2',
-    chapterNumber: 2,
-    title: '选择你的科研伙伴',
-    kind: 'single',
-    dimension: 'expectation',
-    prompt: '你希望双方以怎样的方式开展合作？',
-    options: [
-      option('A', '指令模式：由人类提出明确要求，AI负责执行。', { title: '指令模式', description: '由人类提出明确要求，AI负责执行。', icon: 'terminal' }),
-      option('B', '助手模式：AI主动提供分析与建议，由人类决定是否采纳。', { title: '助手模式', description: 'AI主动提供分析与建议，由人类决定是否采纳。', icon: 'lightbulb' }),
-      option('C', '协作模式：AI能够主动提出研究方向，并与人类共同讨论决策。', { title: '协作模式', description: 'AI能够主动提出研究方向，并与人类共同讨论决策。', icon: 'users' }),
-    ],
-    researchPurpose: '了解公众对于AI在科研活动中角色定位的期待。',
-  },
-  {
     id: 'Q04',
     number: 4,
     chapterId: 'ch2',
@@ -345,19 +322,6 @@ export const QUESTIONS: QuestionDef[] = [
     researchPurpose: '观察预测偏差出现后公众信任的变化。',
   },
   {
-    id: 'Q13',
-    number: 13,
-    chapterId: 'ch5',
-    chapterNumber: 5,
-    title: '你最想知道什么？',
-    kind: 'archive-priority',
-    dimension: 'concern',
-    secondaryDimensions: ['trust'],
-    prompt: '你最想先查阅哪一份档案？完成首次选择后，仍可继续查阅其他档案。',
-    options: INVESTIGATION_FILES.map((f) => option(f.id, f.label, { title: f.shortTitle, icon: f.icon })),
-    researchPurpose: '了解公众面对AI错误时最关注的风险与责任问题。',
-  },
-  {
     id: 'Q14',
     number: 14,
     chapterId: 'ch5',
@@ -407,9 +371,18 @@ export const QUESTIONS: QuestionDef[] = [
     prompt:
       '“如果未来的我能够真正参与生命科学研究，你希望我成为什么样的科研伙伴？又有哪些事情是你希望我始终注意的？”',
     options: [],
-    researchPurpose: '收集预设选项之外的公众期待、顾虑及建议，为后续定性分析提供素材。',
+    researchPurpose: '在协作档案页以选填留言收集预设选项之外的公众期待、顾虑及建议，为后续定性分析提供素材。',
   },
 ];
+
+/** 选填留言题：展示在最终协作档案页面，不属于主线推进流程 */
+export const ARCHIVE_LETTER_QUESTION_ID = 'Q17' as const;
+
+/** 主线调研题（12 道）：用于剧情推进、进度显示与数据统计口径 */
+export const MAIN_QUESTIONS: QuestionDef[] = QUESTIONS.filter((q) => q.id !== ARCHIVE_LETTER_QUESTION_ID);
+
+/** 非必答选填题（Q17） */
+export const OPTIONAL_QUESTIONS: QuestionDef[] = QUESTIONS.filter((q) => q.id === ARCHIVE_LETTER_QUESTION_ID);
 
 export const QUESTION_MAP: Record<string, QuestionDef> = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
 

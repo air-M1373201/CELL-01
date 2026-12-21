@@ -1,6 +1,5 @@
 import type { StoryNode } from '../../game/types';
 import {
-  CollaborationChoice,
   ConsentPanel,
   InvitationsChoice,
   OrganelleExplorer,
@@ -9,8 +8,6 @@ import {
 } from './InteractionsCh1';
 import {
   IncidentChoice,
-  InvestigationArchives,
-  LetterComposer,
   PublishChoice,
   ReauthorizeConsole,
   ReportPriorityPicker,
@@ -28,8 +25,6 @@ export function InteractionSwitch({ node }: { node: StoryNode }): JSX.Element | 
       return <InvitationsChoice />;
     case 'Q02':
       return <UpgradeConsole />;
-    case 'Q03':
-      return <CollaborationChoice />;
     case 'Q04':
       return <ProtocolChoice />;
     case 'Q05':
@@ -43,14 +38,10 @@ export function InteractionSwitch({ node }: { node: StoryNode }): JSX.Element | 
     case 'Q12':
     case 'Q14':
       return <TrustCalibrator key={node.questionId} questionId={node.questionId} />;
-    case 'Q13':
-      return <InvestigationArchives />;
     case 'Q15':
       return <ReauthorizeConsole />;
     case 'Q16':
       return <SafeguardPlanner />;
-    case 'Q17':
-      return <LetterComposer />;
     default:
       return null;
   }

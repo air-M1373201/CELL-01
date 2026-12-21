@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../game/store';
 import { CHAPTER_MAP, TOTAL_QUESTIONS } from '../data/chapters';
-import { QUESTIONS } from '../data/questions';
+import { MAIN_QUESTIONS } from '../data/questions';
 import { getStoryNode } from '../data/story';
 import { LabEnvironment } from '../components/scene/LabEnvironment';
 import { CELL01Core } from '../components/cell/CELL01Core';
@@ -25,7 +25,7 @@ function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }): 
     {
       icon: 'list-checks',
       title: '调研内容',
-      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 项调研题目和 7 张可自由查阅的科普知识卡，预计约 8–12 分钟（实际时长因阅读与思考速度而异）。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
+      body: `体验包含序章与 6 个章节、${TOTAL_QUESTIONS} 道主线调研题和 7 张结合剧情出现的科普知识卡（也可在知识档案中自由查阅），预计约 6–9 分钟（实际时长因阅读与思考速度而异）。完成后可在协作档案页留下一封选填的信。题目没有标准答案，不评估知识水平，也不对你的选择作对错评判。`,
     },
     {
       icon: 'shield',
@@ -93,7 +93,7 @@ export default function CoverPage(): JSX.Element {
   const [starting, setStarting] = useState(false);
 
   const inProgress = session?.status === 'in_progress';
-  const answeredCount = inProgress && session ? QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length : 0;
+  const answeredCount = inProgress && session ? MAIN_QUESTIONS.filter((q) => Boolean(session.answers[q.id])).length : 0;
   const resumeNode = inProgress && session ? getStoryNode(session.currentNodeId) : null;
   const resumeChapter = CHAPTER_MAP[resumeNode?.chapterId ?? 'prologue'] ?? CHAPTER_MAP.prologue;
 
@@ -231,7 +231,7 @@ export default function CoverPage(): JSX.Element {
             </p>
 
             <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
-              <span className="chip">约 8–12 分钟</span>
+              <span className="chip">约 6–9 分钟</span>
               <span className="chip">{TOTAL_QUESTIONS} 次科研决策</span>
               <span className="chip">匿名参与</span>
               <span className="chip">自愿退出</span>

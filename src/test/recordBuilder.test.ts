@@ -72,16 +72,12 @@ describe('作答校验与记录生成', () => {
     expect(() => build('Q02', { answerData: {} })).toThrow('需要分配完 6 个升级点。');
   });
 
-  it('Q03/Q04/Q05/Q07：单选项写入与校验', () => {
-    const q03 = build('Q03', { optionIds: ['C'] });
-    expect(q03.branchAfter.collaborationMode).toBe('collaborative');
-    expect(q03.answer.answerData).toEqual({ mode: 'collaborative' });
-    expect(() => build('Q03', { optionIds: ['X'] })).toThrow('请选择一种协作模式。');
-
+  it('Q04/Q05/Q07：单选项写入与校验', () => {
     const q04 = build('Q04', { optionIds: ['C'] });
     expect(q04.branchAfter.initialProtocol).toBe('C');
     expect(q04.branchAfter.initialPermissions).toEqual({ routine: true, hypothesis: true, plan: true });
     expect(q04.branchAfter.finalPermissions).toEqual({ routine: true, hypothesis: true, plan: true });
+    expect(q04.branchAfter.collaborationMode).toBeUndefined();
     expect(q04.answer.answerData).toMatchObject({ protocol: 'C', effectiveLabel: '范围授权' });
     expect(() => build('Q04', { optionIds: ['E'] })).toThrow('请选择一种权限协议。');
 
@@ -140,15 +136,6 @@ describe('作答校验与记录生成', () => {
 
     expect(() => build('Q11', { optionIds: ['T7'] })).toThrow('请选择你的信任判断。');
     expect(() => build('Q12', { optionIds: [] })).toThrow('请选择你的信任判断。');
-  });
-
-  it('Q13：至少查阅一份档案，去重保序', () => {
-    const ok = build('Q13', { optionIds: ['C', 'Z', 'C', 'A'] });
-    expect(ok.answer.optionIds).toEqual(['C', 'A']);
-    expect(ok.answer.answerData).toEqual({ viewedOrder: ['C', 'A'], viewedCount: 2, firstFocus: 'C' });
-    expect(ok.answer.optionLabels[0]).toContain('监督记录');
-    expect(() => build('Q13', { optionIds: [] })).toThrow('请至少查阅一份档案。');
-    expect(() => build('Q13', { optionIds: ['nope'] })).toThrow('请至少查阅一份档案。');
   });
 
   it('Q15：预设调整、手动微调与等待专业建议', () => {
