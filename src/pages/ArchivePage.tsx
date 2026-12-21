@@ -375,6 +375,54 @@ function formatStamp(iso: string | undefined): string {
   return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+function FollowUpCard({
+  id,
+  icon,
+  title,
+  hint,
+  status,
+  children,
+}: {
+  id: string;
+  icon: string;
+  title: string;
+  hint: string;
+  status: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <section
+      id={`follow-up-card-${id}`}
+      data-testid={`follow-up-card-${id}`}
+      aria-labelledby={`follow-up-title-${id}`}
+      className="relative overflow-hidden rounded-xl border border-violetx/25 bg-gradient-to-b from-violetx/[0.075] via-ink/55 to-ink/25 px-4 py-4 sm:px-5 sm:py-5"
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-violetx/35 bg-violetx/10 text-violetx">
+          <Icon name={icon} className="h-4 w-4" />
+        </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3
+              id={`follow-up-title-${id}`}
+              data-testid={`follow-up-title-${id}`}
+              className="text-[14.5px] font-semibold tracking-wide text-frost"
+            >
+              {title}
+            </h3>
+            <span data-testid={`follow-up-status-${id}`} className="chip px-1.5 py-0 text-[10px]">
+              {status}
+            </span>
+            <span className="chip-violet chip px-1.5 py-0 text-[10px]">选填</span>
+          </div>
+          <p className="mt-0.5 text-[10.5px] leading-relaxed text-frost/45">{hint}</p>
+        </div>
+      </div>
+      <div className="mt-3.5 border-t border-frost/10 pt-3.5">{children}</div>
+    </section>
+  );
+}
+
 /* ───────────────────────── 选填 01：给未来科研伙伴的一封信 ───────────────────────── */
 const LETTER_MAX = 500;
 
@@ -692,7 +740,7 @@ function InterviewWillingPanel({
   };
 
   return (
-    <div data-testid="interview-willing-panel" className="flex h-full flex-col">
+    <div data-testid="interview-willing-panel" className="flex flex-col">
       <p className="text-[12.5px] leading-relaxed text-frost/65">
         如果后续有简短的访谈，你愿意参加吗？可以先只表达意愿；愿意参加时，再自行决定是否留下联系方式。
       </p>
@@ -751,11 +799,11 @@ function InterviewWillingPanel({
           className="mt-3 border-l-2 border-cyanx/45 bg-cyanx/[0.045] px-3 py-3 sm:px-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[12.5px] font-semibold text-frost">愿意聊聊的话，可以自愿留下联系方式（选填）</h3>
+            <h4 className="text-[12.5px] font-semibold text-frost">愿意聊聊的话，可以自愿留下联系方式（选填）</h4>
             <span className="chip px-1.5 py-0 text-[10px]">自愿 · 可清除</span>
           </div>
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-frost/65">
-            用途：仅用于 CELL-01 项目后续简短访谈的邀请与时间协调，不会用于其他用途，也不会在页面公开展示。
+            用途：联系方式仅用于后续访谈联络（CELL-01 项目后续简短访谈的邀请与时间协调），不会用于其他用途，也不会在页面公开展示。
             你可以不留下联系方式，或随时回来修改、清除。
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-frost/45">
@@ -805,7 +853,7 @@ function InterviewWillingPanel({
               className="holo-input mt-1 w-full text-[13px]"
             />
             <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-frost/40">
-              <span>不会在分享摘要或结果图片中出现。</span>
+              <span>仅用于后续访谈联络；不会在分享摘要或结果图片中出现。</span>
               <span className={`hud-number shrink-0 ${contact.length >= INTERVIEW_CONTACT_MAX_LENGTH ? 'text-cyanx' : ''}`}>
                 {contact.length} / {INTERVIEW_CONTACT_MAX_LENGTH}
               </span>
@@ -900,7 +948,7 @@ function SiteFeedbackPanel({
   };
 
   return (
-    <div data-testid="site-feedback-panel" className="flex h-full flex-col">
+    <div data-testid="site-feedback-panel" className="flex flex-col">
       <p className="text-[12.5px] leading-relaxed text-frost/65">
         哪些环节让你印象深刻？哪里让你感到困惑，或觉得可以做得更好？欢迎写下任何建议（最多 {FEEDBACK_MAX} 字），可随时修改后重新提交。
       </p>
@@ -1046,7 +1094,6 @@ function ArchiveView(): JSX.Element {
   const [boxOpen, setBoxOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
-  const [tab, setTab] = useState<'letter' | 'interview' | 'feedback'>('letter');
   const hydrated = useGameStore((s) => s.hydrated);
   const liveSession = useGameStore((s) => s.session);
   const loadSession = useGameStore((s) => s.loadSession);
@@ -1259,12 +1306,6 @@ function ArchiveView(): JSX.Element {
     target.startedAt && target.completedAt ? Date.parse(target.completedAt) - Date.parse(target.startedAt) : 0;
   const elapsedLabel = target.startedAt && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? formatDuration(elapsedMs) : '';
 
-  const tabs: { id: typeof tab; icon: string; label: string; hint: string; status: string; testId: string }[] = [
-    { id: 'letter', icon: 'bookmark', label: '给未来科研伙伴的一封信', hint: '选填 · 最多 500 字', status: letterStatus, testId: 'follow-up-tab-letter' },
-    { id: 'interview', icon: 'handshake', label: '后续访谈参与意愿', hint: '愿意参加后可自愿留下联系方式', status: interviewStatus, testId: 'follow-up-tab-interview' },
-    { id: 'feedback', icon: 'message-square', label: '网站使用体验反馈', hint: '选填 · 最多 1000 字', status: feedbackStatus, testId: 'follow-up-tab-feedback' },
-  ];
-
   return (
     <div className="relative min-h-[100dvh]">
       <LabEnvironment />
@@ -1394,95 +1435,57 @@ function ArchiveView(): JSX.Element {
           </div>
         </section>
 
-        {/* 三个选填问题：独立提交，整合在同一区域，显眼但不抢主结果 */}
+        {/* 三个选填问题：纵向排列的独立填写区域，分别保存，显眼但不抢主结果 */}
         {readOnly ? (
           <ReadOnlyFollowUp target={target} />
         ) : (
-          <section
-            id="follow-up"
-            data-testid="follow-up-entry"
-            className="relative mt-4 overflow-hidden rounded-xl border border-violetx/30 bg-gradient-to-b from-violetx/[0.10] via-ink/55 to-ink/25 px-3 py-4 sm:px-5"
-          >
+          <section id="follow-up" data-testid="follow-up-entry" className="relative mt-6 sm:mt-7">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="hud-kicker text-violetx/80">OPTIONAL FOLLOW-UP // 三项独立选填</div>
-                <h2 className="mt-0.5 text-[16px] font-semibold tracking-wide text-frost">还有三件选填的小事</h2>
+                <h2 className="mt-0.5 text-[17px] font-semibold tracking-wide text-frost">还有三件选填的小事</h2>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-frost/50">
-                  可只填其中任意一项，互不影响；都不会出现在分享摘要和结果图片中，后台记录会完整保存。
+                  三项均为选填，可只填任意一项，互不影响、分别保存；都不会出现在分享摘要和结果图片中，后台记录会完整保存。
                 </p>
               </div>
-              <span className="chip-violet chip">选填</span>
+              <span className="chip-violet chip hidden sm:inline-flex">选填</span>
             </div>
 
-            <div role="tablist" aria-label="选填问题" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {tabs.map((item) => {
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    id={`follow-up-tab-${item.id}`}
-                    aria-selected={active}
-                    aria-controls={`follow-up-panel-${item.id}`}
-                    data-selected={active}
-                    data-testid={item.testId}
-                    onClick={() => {
-                      setTab(item.id);
-                      sfx('tap');
-                    }}
-                    className="option-card flex min-h-0 items-start gap-2.5 px-3 py-2.5 text-left"
-                  >
-                    <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${active ? 'border-cyanx/50 bg-cyanx/10 text-cyanx' : 'border-frost/15 bg-ink/40 text-frost/55'}`}>
-                      <Icon name={item.icon} className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className={`text-[12.5px] font-semibold leading-snug ${active ? 'text-cyanx' : 'text-frost/90'}`}>
-                          {item.label}
-                        </span>
-                        <span className="chip px-1.5 py-0 text-[10px]">{item.status}</span>
-                      </span>
-                      <span className="mt-0.5 block text-[10.5px] leading-relaxed text-frost/45">{item.hint}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              role="tabpanel"
-              id="follow-up-panel-letter"
-              aria-labelledby="follow-up-tab-letter"
-              hidden={tab !== 'letter'}
-              className="mt-4 border-t border-frost/10 pt-4"
-            >
-              <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-            </div>
-            <div
-              role="tabpanel"
-              id="follow-up-panel-interview"
-              aria-labelledby="follow-up-tab-interview"
-              hidden={tab !== 'interview'}
-              className="mt-4 border-t border-frost/10 pt-4"
-            >
-              <InterviewWillingPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
-            </div>
-            <div
-              role="tabpanel"
-              id="follow-up-panel-feedback"
-              aria-labelledby="follow-up-tab-feedback"
-              hidden={tab !== 'feedback'}
-              className="mt-4 border-t border-frost/10 pt-4"
-            >
-              <SiteFeedbackPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+            <div className="mt-4 space-y-5 sm:mt-5 sm:space-y-6">
+              <FollowUpCard
+                id="letter"
+                icon="bookmark"
+                title="给未来科研伙伴的一封信"
+                hint="选填 · 最多 500 字"
+                status={letterStatus}
+              >
+                <LetterPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+              </FollowUpCard>
+              <FollowUpCard
+                id="interview"
+                icon="handshake"
+                title="后续访谈参与意愿"
+                hint="愿意参加后可自愿留下联系方式，仅用于后续访谈联络"
+                status={interviewStatus}
+              >
+                <InterviewWillingPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+              </FollowUpCard>
+              <FollowUpCard
+                id="feedback"
+                icon="message-square"
+                title="网站使用体验反馈"
+                hint="选填 · 最多 1000 字"
+                status={feedbackStatus}
+              >
+                <SiteFeedbackPanel target={target} onUpdated={setTarget} showNotice={showNotice} />
+              </FollowUpCard>
             </div>
           </section>
         )}
 
         {/* 保存与分享 */}
         {!readOnly && (
-          <section data-testid="archive-share" className="mt-5 border-t border-cyanx/15 pt-4">
+          <section data-testid="archive-share" className="mt-7 border-t border-cyanx/15 pt-4 sm:mt-8">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <div className="hud-kicker">SAVE & SHARE // 本机生成</div>

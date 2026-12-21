@@ -339,31 +339,47 @@ describe('research style result page', () => {
     expect(chart.getAttribute('aria-label')).toContain('再次授权');
   });
 
-  it('shows the three optional follow-ups prominently as independent tabs and keeps drafts when switching', async () => {
+  it('stacks the three optional follow-ups as separate sections with independent titles and inputs', async () => {
     const host = await renderArchive(completeSession());
     const entry = host.querySelector<HTMLElement>('[data-testid="follow-up-entry"]')!;
     expect(entry).toBeTruthy();
-    expect(entry.querySelectorAll('[role="tab"]')).toHaveLength(3);
-    const tab = (id: string) => entry.querySelector<HTMLButtonElement>(`[data-testid="follow-up-tab-${id}"]`)!;
-    const panel = (id: string) => entry.querySelector<HTMLElement>(`#follow-up-panel-${id}`)!;
-    expect(tab('letter').getAttribute('aria-selected')).toBe('true');
-    expect(panel('letter').hidden).toBe(false);
-    expect(panel('interview').hidden).toBe(true);
-    expect(panel('feedback').hidden).toBe(true);
-    expect(entry.textContent).toContain('给未来科研伙伴的一封信');
-    expect(entry.textContent).toContain('后续访谈参与意愿');
-    expect(entry.textContent).toContain('网站使用体验反馈');
-    expect(tab('interview').textContent).toContain('已留联系方式');
+    expect(entry.querySelector('[role="tablist"]')).toBeNull();
+    expect(entry.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    const card = (id: string) => entry.querySelector<HTMLElement>(`[data-testid="follow-up-card-${id}"]`)!;
+    const title = (id: string) => entry.querySelector<HTMLElement>(`[data-testid="follow-up-title-${id}"]`)!;
+    for (const id of ['letter', 'interview', 'feedback']) {
+      expect(card(id).tagName).toBe('SECTION');
+      expect(card(id).hidden).toBe(false);
+      expect(card(id).getAttribute('aria-labelledby')).toBe(`follow-up-title-${id}`);
+      expect(title(id).tagName).toBe('H3');
+      expect(card(id).textContent).toContain('选填');
+    }
+    const cards = ['letter', 'interview', 'feedback'].map(card);
+    expect(cards[0].parentElement).toBe(cards[1].parentElement);
+    expect(cards[1].parentElement).toBe(cards[2].parentElement);
+    expect(cards[0].parentElement).not.toBe(entry);
+    expect(cards[0].compareDocumentPosition(cards[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cards[1].compareDocumentPosition(cards[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cards[0].contains(cards[1])).toBe(false);
+    expect(cards[1].contains(cards[2])).toBe(false);
+    expect(title('letter').textContent).toBe('给未来科研伙伴的一封信');
+    expect(title('interview').textContent).toBe('后续访谈参与意愿');
+    expect(title('feedback').textContent).toBe('网站使用体验反馈');
+    expect(entry.querySelector('[data-testid="follow-up-status-letter"]')!.textContent).toBe('已封存');
+    expect(entry.querySelector('[data-testid="follow-up-status-interview"]')!.textContent).toBe('已留联系方式');
+    expect(entry.querySelector('[data-testid="follow-up-status-feedback"]')!.textContent).toBe('已提交');
+    expect(card('letter').querySelector('[data-testid="archive-letter-edit"]')).toBeTruthy();
+    expect(card('interview').querySelector('[data-testid="interview-contact-value"]')!.textContent).toBe(PRIVATE_CONTACT);
+    expect(card('feedback').querySelector<HTMLTextAreaElement>('[data-testid="site-feedback-input"]')!.value).toBe(PRIVATE_FEEDBACK);
+    expect(card('feedback').querySelector('textarea')!.getAttribute('id')).toBe('site-feedback-input');
 
-    await act(async () => tab('letter').click());
-    await act(async () => entry.querySelector<HTMLButtonElement>('[data-testid="archive-letter-edit"]')!.click());
-    const letterInput = entry.querySelector<HTMLTextAreaElement>('[data-testid="archive-letter-input"]')!;
+    await act(async () => card('letter').querySelector<HTMLButtonElement>('[data-testid="archive-letter-edit"]')!.click());
+    const letterInput = card('letter').querySelector<HTMLTextAreaElement>('[data-testid="archive-letter-input"]')!;
     await act(async () => setInputValue(letterInput, '尚未提交的草稿'));
-    await act(async () => tab('feedback').click());
-    expect(panel('letter').hidden).toBe(true);
-    expect(panel('feedback').hidden).toBe(false);
-    await act(async () => tab('letter').click());
-    expect(entry.querySelector<HTMLTextAreaElement>('[data-testid="archive-letter-input"]')!.value).toBe('尚未提交的草稿');
+    const feedbackInput = card('feedback').querySelector<HTMLTextAreaElement>('[data-testid="site-feedback-input"]')!;
+    await act(async () => setInputValue(feedbackInput, '独立反馈草稿'));
+    expect(card('letter').querySelector<HTMLTextAreaElement>('[data-testid="archive-letter-input"]')!.value).toBe('尚未提交的草稿');
+    expect(card('feedback').querySelector<HTMLTextAreaElement>('[data-testid="site-feedback-input"]')!.value).toBe('独立反馈草稿');
   });
 
   it('preserves raw legacy answers without translating option IDs into v2 choices', async () => {
@@ -524,10 +540,6 @@ describe('voluntary interview contact', () => {
     });
     return host;
   }
-  async function openInterview(host: HTMLElement) {
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="follow-up-tab-interview"]')!.click());
-  }
-
   afterEach(async () => {
     if (root) await act(async () => root.unmount());
     vi.unstubAllGlobals();
@@ -538,7 +550,6 @@ describe('voluntary interview contact', () => {
   it('shows the voluntary contact block with purpose and consent only after choosing yes', async () => {
     const noWilling = { ...completeSession(), followUp: { willing: 'no' as const, feedback: '', submittedAt: date } };
     const host = await renderArchive(noWilling);
-    await openInterview(host);
     expect(host.querySelector('[data-testid="interview-willing-panel"]')).toBeTruthy();
     expect(host.querySelector('[data-testid="interview-contact-block"]')).toBeNull();
 
@@ -551,7 +562,8 @@ describe('voluntary interview contact', () => {
     const block = host.querySelector<HTMLElement>('[data-testid="interview-contact-block"]')!;
     expect(block).toBeTruthy();
     expect(block.textContent).toContain('自愿留下联系方式');
-    expect(block.textContent).toContain('仅用于 CELL-01 项目后续简短访谈的邀请与时间协调');
+    expect(block.textContent).toContain('联系方式仅用于后续访谈联络');
+    expect(block.textContent).toContain('CELL-01 项目后续简短访谈的邀请与时间协调');
     expect(block.textContent).toContain('不会用于其他用途');
     expect(block.textContent).toContain('会保存在本次会话记录中');
     expect(block.textContent).toContain('若站点配置了调研后端，也会随会话同步到该后端');
@@ -566,7 +578,6 @@ describe('voluntary interview contact', () => {
       followUp: { willing: 'yes' as const, feedback: '', submittedAt: date, willingAt: date },
     };
     const host = await renderArchive(withoutContact);
-    await openInterview(host);
     const input = host.querySelector<HTMLInputElement>('[data-testid="interview-contact-input"]')!;
     const consent = host.querySelector<HTMLInputElement>('[data-testid="interview-contact-consent"]')!;
     const save = host.querySelector<HTMLButtonElement>('[data-testid="interview-contact-save"]')!;
@@ -598,7 +609,6 @@ describe('voluntary interview contact', () => {
   it('lets the participant clear a saved contact while keeping interview willingness', async () => {
     const session = completeSession();
     const host = await renderArchive(session);
-    await openInterview(host);
     expect(host.querySelector('[data-testid="interview-contact-value"]')!.textContent).toBe(PRIVATE_CONTACT);
     const cleared = {
       ...session,
@@ -615,7 +625,6 @@ describe('voluntary interview contact', () => {
   it('warns that withdrawing willingness also clears the saved contact', async () => {
     const session = completeSession();
     const host = await renderArchive(session);
-    await openInterview(host);
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="interview-willing-option-no"]')!.click());
     expect(host.textContent).toContain('保存后将撤回「愿意参加访谈」的意愿，并一并清除已留下的联系方式');
     const updated = {
